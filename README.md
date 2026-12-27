@@ -4,8 +4,8 @@ Un taller de vitrales en el navegador. Elegís un dibujo, lo pintás con distint
 
 - **Dibujo:** hay muestras, un generador geométrico (Penrose, estrellas árabes y rosetones), y se puede abrir cualquier SVG hecho con líneas. La página encuentra sola las piezas cerradas y marca las líneas que no cierran.
 - **Vidrios:** catedral, martillado, con relieve, agua, con burbujas, opalescente, veteado, con nubes e iridiscente. Cada pieza puede tener el suyo: se eligen una o varias y se les cambia el color, el tipo y la dirección de la veta, que sale como flecha en la plantilla. También se puede pintar con un pincel, o empezar con todo en blanco e ir eligiendo.
-- **Corte:** tamaño final, espacio para el estaño y aviso de las piezas difíciles, con los números sobre el dibujo. La plantilla baja en PDF para A4, A3 o Carta, repartida en hojas con marcas para unirlas y una regla de 10 cm, o en SVG.
-- **Compra:** cuánto vidrio de cada uno, con desperdicio, planchas y costo, los metros de cinta de cobre y el estaño estimado.
+- **Corte:** tamaño final, espacio para el estaño y aviso de las piezas difíciles, con los números sobre el dibujo. La plantilla baja en PDF para A4, A3 o Carta, repartida en hojas con marcas para unirlas y una regla de 10 cm, o en SVG. Otro PDF trae el resumen y una copia para armar encima.
+- **Compra:** cuánto vidrio de cada uno, con desperdicio, planchas, los metros de cinta de cobre y el estaño estimado. El costo suma lo que tenga precio puesto.
 - **Guardar:** en el navegador, en un archivo o en un enlace que lleva el diseño adentro.
 
 No tiene servidor, ni cuentas, ni inteligencia artificial. Los mismos ajustes dan siempre el mismo diseño.
@@ -20,7 +20,7 @@ Abrí `index.html`. No hay nada que instalar ni compilar.
 |---|---|
 | `geometria.js` | Inventa los diseños geométricos y mide si una pieza se puede cortar |
 | `trazos.js` | Lee un SVG, encuentra las piezas, deja el espacio para el estaño y arma la plantilla |
-| `pdf.js` | Arma el PDF para imprimir, repartido en hojas. Sin librerías |
+| `pdf.js` | Arma los dos PDF para imprimir, repartidos en hojas. Sin librerías |
 | `vidrio.js` | Dibuja los vidrios con WebGL. Cada tipo está calculado por código, a escala real |
 | `muestras.js` | Los dibujos de muestra, originales de este proyecto |
 | `app.js`, `index.html`, `estilo.css` | La página |

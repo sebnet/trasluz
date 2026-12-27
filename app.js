@@ -19,7 +19,7 @@ const GEN = { familia: 'penrose', ancho: 40, alto: 50, pieza: 4, simetria: 10, s
 const BASE = {
   nombre: '', patron: null, ancho: null, tolerancia: 1.5, espacio: 0, limites: V.LIMITES,
   vidrios: PALETAS['Clásica'], pincel: null, piezas: null, giros: {}, conColor: true, vista: 'luz', herramienta: 'elegir', solapa: 'dibujo',
-  desperdicio: 30, plancha: [30, 30], gramos: 80, papel: 'a4',
+  desperdicio: 30, plancha: [30, 30], gramos: 80, papel: 'a4', precioCinta: 0, precioEstanio: 0,
 };
 const copiar = x => JSON.parse(JSON.stringify(x));
 
@@ -169,6 +169,7 @@ function sanear(q) {
   r.pincel = vidrio(q.pincel) || copiar(r.vidrios[0]); r.conColor = q.conColor !== false;
   r.desperdicio = entre(q.desperdicio, 0, 100, 30);
   r.gramos = entre(q.gramos, 10, 400, 80);
+  r.precioCinta = entre(q.precioCinta, 0, 1e9, 0); r.precioEstanio = entre(q.precioEstanio, 0, 1e9, 0);
   if (Object.hasOwn(H.PAPELES, String(q.papel))) r.papel = q.papel;
   if (Array.isArray(q.plancha)) r.plancha = [entre(q.plancha[0], 5, 200, 30), entre(q.plancha[1], 5, 200, 30)];
   if (['luz', 'frente', 'plantilla'].includes(q.vista)) r.vista = q.vista;
@@ -176,7 +177,10 @@ function sanear(q) {
   return r;
 }
 // Solo lo que hace falta para rehacer el diseño, para archivos y enlaces.
-const paraGuardar = () => { const { nombre, patron, ancho, tolerancia, espacio, limites, vidrios, piezas, giros, desperdicio, plancha, gramos, papel } = s; return { trasluz: 1, nombre, patron, ancho, tolerancia, espacio, limites, vidrios, piezas, giros, desperdicio, plancha, gramos, papel }; };
+const paraGuardar = () => { const { nombre, patron, ancho, tolerancia, espacio, limites, vidrios, piezas, giros, desperdicio, plancha, gramos, papel, precioCinta, precioEstanio } = s; return { trasluz: 1, nombre, patron, ancho, tolerancia, espacio, limites, vidrios, piezas, giros, desperdicio, plancha, gramos, papel, precioCinta, precioEstanio }; };
+
+// Lo que cada uno elige una vez y sigue igual en el dibujo siguiente.
+const ajustes = () => { const { desperdicio, plancha, gramos, papel, precioCinta, precioEstanio, espacio, limites } = s; return { desperdicio, plancha, gramos, papel, precioCinta, precioEstanio, espacio, limites }; };
 
 // Abre un diseño y conserva lo que es de la persona y no del dibujo.
 function abrir(q) {
@@ -353,7 +357,13 @@ function cuentas() {
   }
   const una = s.plancha[0] * s.plancha[1];
   r.forEach(c => { c.bruto = c.neto * (1 + s.desperdicio / 100); c.planchas = c.neto ? Math.ceil(c.bruto / una - 1e-9) : 0; });
-  return { vidrios: r, blancas, cinta: cinta / 1000 * 1.1, estanio: T.uniones(d) * s.gramos, costo: r.reduce((t, c, i) => t + c.planchas * s.vidrios[i].precio, 0) };
+  // El costo sale de las cantidades redondeadas, que son las que se ven.
+  const metros = Math.round(cinta / 1000 * 1.1 * 10) / 10, gramos = Math.round(T.uniones(d) * s.gramos / 10) * 10;
+  const costoCinta = metros * s.precioCinta, costoEstanio = gramos / 1000 * s.precioEstanio;
+  const costoVidrio = r.reduce((t, c, i) => t + c.planchas * s.vidrios[i].precio, 0);
+  const sinPrecio = r.filter((c, i) => c.piezas && !s.vidrios[i].precio).length;
+  const faltan = [...(sinPrecio ? [sinPrecio === 1 ? 'un vidrio' : `${sinPrecio} vidrios`] : []), ...(s.precioCinta ? [] : ['la cinta']), ...(s.precioEstanio ? [] : ['el estaño'])];
+  return { vidrios: r, blancas, cinta: metros, estanio: gramos, costoCinta, costoEstanio, costo: costoVidrio + costoCinta + costoEstanio, faltan: faltan.join(', ').replace(/, ([^,]*)$/, ' y $1') };
 }
 const nombreVidrio = i => `${TIPOS[s.vidrios[i].tipo].nombre} ${i + 1}`;
 
@@ -459,7 +469,7 @@ function solapaCorte() {
   poner('espacio', s.espacio); $('espacio-o').textContent = s.espacio ? n1(s.espacio) + ' mm' : 'sin espacio';
   $('con-color').checked = s.conColor;
   marcar('papel', s.papel);
-  $('bajar-pdf').disabled = $('bajar-svg').disabled = !d.piezas.length;
+  for (const id of ['bajar-pdf', 'bajar-armado', 'bajar-svg']) $(id).disabled = !d.piezas.length;
   if (d.piezas.length) {
     const r = H.repartir(d, s.papel), n = r.hojas.length;
     $('hojas-n').textContent = n === 1 ? `Entra en una hoja ${r.papel.nombre}.` : `Son ${n} hojas ${r.papel.nombre} para unir, con marcas. En la vista Plantilla se ve por dónde se reparten.`;
@@ -476,8 +486,10 @@ function solapaCorte() {
 
 function solapaCompra() {
   poner('plancha-w', s.plancha[0]); poner('plancha-h', s.plancha[1]); poner('desperdicio', s.desperdicio); poner('gramos', s.gramos);
+  poner('precio-cinta', s.precioCinta || ''); poner('precio-estanio', s.precioEstanio || '');
   $('desperdicio-o').textContent = s.desperdicio + ' %';
   const c = cuentas();
+  $('bajar-armado-2').disabled = !d.piezas.length;
   $('compra-blancas').hidden = !c.blancas;
   $('compra-blancas').textContent = `${c.blancas === 1 ? 'Falta elegir el vidrio de 1 pieza' : `Falta elegir el vidrio de ${c.blancas} piezas`}. No ${c.blancas === 1 ? 'está' : 'están'} en esta lista.`;
   const usados = c.vidrios.map((q, i) => i).filter(i => c.vidrios[i].piezas);
@@ -487,15 +499,17 @@ function solapaCompra() {
     $('compra').querySelectorAll('canvas').forEach(z => { z.style.objectFit = 'cover'; });
   }
   for (const i of usados) { const q = c.vidrios[i]; $('compra-' + i).textContent = `${q.piezas} ${q.piezas === 1 ? 'pieza' : 'piezas'}, ${Math.round(q.bruto)} cm² con desperdicio. ${q.planchas} ${q.planchas === 1 ? 'plancha' : 'planchas'}${s.vidrios[i].precio ? ', $ ' + n2(q.planchas * s.vidrios[i].precio) : ''}.`; }
-  const faltan = usados.filter(i => !s.vidrios[i].precio).length;
-  $('total').innerHTML = `${c.costo ? `Vidrio: $ ${n2(c.costo)}` : 'Poné los precios para ver el costo'}${c.costo && faltan ? `<small>${faltan === 1 ? 'Falta el precio de un vidrio' : `Faltan los precios de ${faltan} vidrios`}.</small>` : ''}<small>Cinta de cobre: unos ${n1(c.cinta)} m, con 10 % de más.</small><small>Estaño: unos ${redondear(c.estanio)} g, estimado, para ${n1(T.uniones(d))} m de unión.</small>`;
+  $('cinta-n').textContent = `Unos ${n1(c.cinta)} m, con 10 % de más${c.costoCinta ? ', $ ' + n2(c.costoCinta) : ''}.`;
+  $('estanio-n').textContent = `Unos ${n1(c.estanio)} g, estimado, para ${n1(T.uniones(d))} m de unión${c.costoEstanio ? ', $ ' + n2(c.costoEstanio) : ''}.`;
+  $('total').innerHTML = c.costo ? `Total: $ ${n2(c.costo)}${c.faltan ? `<small>Sin contar ${c.faltan}, que no ${/^(la cinta|el estaño|un vidrio)$/.test(c.faltan) ? 'tiene' : 'tienen'} precio.</small>` : ''}` : 'Poné los precios para ver el costo';
 }
-const redondear = g => (Math.round(g / 10) * 10).toLocaleString('es-AR');
 function textoCompra() {
   const c = cuentas();
   return [`${s.nombre}: ${n1(d.caja.w / 10)} × ${n1(d.caja.h / 10)} cm, ${d.piezas.length} piezas`,
     ...c.vidrios.flatMap((q, i) => q.piezas ? [`- ${nombreVidrio(i)} (${s.vidrios[i].color}${TIPOS[s.vidrios[i].tipo].dos ? ' y ' + s.vidrios[i].color2 : ''}): ${Math.round(q.bruto)} cm², ${q.planchas} de ${s.plancha[0]} × ${s.plancha[1]} cm${s.vidrios[i].precio ? ', $ ' + n2(q.planchas * s.vidrios[i].precio) : ''}`] : []),
-    ...(c.blancas ? [`- Piezas sin vidrio elegido: ${c.blancas}`] : []), `- Cinta de cobre: ${n1(c.cinta)} m`, `- Estaño (estimado): ${redondear(c.estanio)} g`, ...(c.costo ? [`Total vidrio: $ ${n2(c.costo)}`] : [])].join('\n');
+    ...(c.blancas ? [`- Piezas sin vidrio elegido: ${c.blancas}`] : []),
+    `- Cinta de cobre: ${n1(c.cinta)} m${c.costoCinta ? ', $ ' + n2(c.costoCinta) : ''}`, `- Estaño (estimado): ${n1(c.estanio)} g${c.costoEstanio ? ', $ ' + n2(c.costoEstanio) : ''}`,
+    ...(c.costo ? [`Total: $ ${n2(c.costo)}${c.faltan ? ` (sin contar ${c.faltan})` : ''}`] : [])].join('\n');
 }
 
 const decir = t => { $('aviso').textContent = t; };
@@ -610,6 +624,7 @@ $('dificiles').addEventListener('click', ev => {
 $('desperdicio').addEventListener('input', () => { s.desperdicio = +$('desperdicio').value; actualizar(); });
 $('gramos').addEventListener('change', () => { s.gramos = entre($('gramos').value, 10, 400, 80); $('gramos').value = s.gramos; actualizar(); });
 ['plancha-w', 'plancha-h'].forEach((id, i) => $(id).addEventListener('change', () => { s.plancha[i] = entre($(id).value, 5, 200, 30); $(id).value = s.plancha[i]; actualizar(); }));
+for (const [id, k] of [['precio-cinta', 'precioCinta'], ['precio-estanio', 'precioEstanio']]) $(id).addEventListener('input', () => { s[k] = entre($(id).value, 0, 1e9, 0); actualizar(); });
 $('compra').addEventListener('input', ev => { const i = ev.target.dataset.i; if (i !== undefined) { s.vidrios[i].precio = entre(ev.target.value, 0, 1e9, 0); actualizar(); } });
 
 // ---------- tocar piezas ----------
@@ -707,6 +722,32 @@ async function bajarPdf() {
   const texto = H.plantillaDeCorte(d, Object.assign(opcionesPlantilla(), { papel: s.papel, nombre: s.nombre }));
   if (await bajar(archivoDe('-corte.pdf'), texto, 'application/pdf')) decir(`PDF listo, ${n === 1 ? 'una hoja' : n + ' hojas'} ${papel}. Imprimilo al 100 %, sin ajustar a la página, y medí la regla antes de cortar.`);
 }
+function datosResumen() {
+  const c = cuentas(), plata = x => x ? '$ ' + n2(x) : '', piezasDe = i => d.piezas.filter(p => s.piezas[p.numero - 1] === i).map(p => p.numero);
+  return {
+    medidas: `${n1(d.caja.w / 10)} × ${n1(d.caja.h / 10)} cm, ${d.piezas.length} ${d.piezas.length === 1 ? 'pieza' : 'piezas'}`,
+    vidrios: s.vidrios.map((g, i) => ({ g, i })).filter(({ i }) => c.vidrios[i].piezas).map(({ g, i }) => ({
+      color: g.color, color2: TIPOS[g.tipo].dos ? g.color2 : null, nombre: nombreVidrio(i), piezas: piezasDe(i),
+      cantidad: `${n1(Math.round(c.vidrios[i].bruto))} cm²`, planchas: String(c.vidrios[i].planchas), costo: plata(c.vidrios[i].planchas * g.precio),
+    })),
+    blancas: piezasDe(BLANCO),
+    materiales: [
+      { nombre: 'Cinta de cobre, con 10 % de más', cantidad: `${n1(c.cinta)} m`, costo: plata(c.costoCinta) },
+      { nombre: 'Estaño, estimado', cantidad: `${n1(c.estanio)} g`, costo: plata(c.costoEstanio) },
+    ],
+    total: plata(c.costo),
+    notas: [
+      ...(c.costo && c.faltan ? [`El total no cuenta ${c.faltan}, sin precio cargado.`] : []),
+      `Planchas de ${n1(s.plancha[0])} × ${n1(s.plancha[1])} cm, con ${s.desperdicio} % de desperdicio. Salen de la superficie, así que una pieza muy larga puede pedir una más.`,
+      `El estaño se calcula con ${n1(s.gramos)} g por metro de unión, contando las dos caras.`,
+    ],
+  };
+}
+async function bajarArmado() {
+  const texto = H.armadoYResumen(d, Object.assign(opcionesPlantilla(), { papel: s.papel, nombre: s.nombre, resumen: datosResumen() }));
+  if (await bajar(archivoDe('-armado.pdf'), texto, 'application/pdf')) decir(`PDF de armado listo, en ${H.PAPELES[s.papel].nombre}: primero el resumen, después la copia en tamaño real. Imprimilo al 100 %, sin ajustar a la página.`);
+}
+for (const id of ['bajar-armado', 'bajar-armado-2']) $(id).addEventListener('click', bajarArmado);
 for (const id of ['bajar', 'bajar-pdf']) $(id).addEventListener('click', bajarPdf);
 $('bajar-svg').addEventListener('click', async () => {
   if (await bajar(archivoDe('-plantilla.svg'), T.svg(d, opcionesPlantilla()), 'image/svg+xml')) decir('SVG listo, en tamaño real y con capas de Inkscape.');
@@ -719,7 +760,8 @@ async function cargar(f) {
   const texto = await f.text();
   let q = null;
   if (/\.json$/i.test(f.name)) { try { q = JSON.parse(texto); } catch (_) { q = null; } }
-  else q = { nombre: f.name.replace(/\.svg$/i, ''), patron: { tipo: 'svg', svg: texto }, vidrios: s.vidrios.slice(0, DE_PALETA), espacio: s.espacio, limites: s.limites, desperdicio: s.desperdicio, plancha: s.plancha, gramos: s.gramos, papel: s.papel };
+  else q = { nombre: f.name.replace(/\.svg$/i, ''), patron: { tipo: 'svg', svg: texto }, vidrios: s.vidrios.slice(0, DE_PALETA) };
+  if (q && !/\.json$/i.test(f.name)) Object.assign(q, ajustes());
   decir(abrir(q)); actualizar();
 }
 $('archivo').addEventListener('change', () => { cargar($('archivo').files[0]); $('archivo').value = ''; });
@@ -785,7 +827,7 @@ function miniatura(q, w, h) {
   return `<svg viewBox="${c.x - m} ${c.y - m} ${c.w + 2 * m} ${c.h + 2 * m}" aria-hidden="true">${dib.piezas.map((p, i) => `<path d="${T.camino(p.curvas)}" fill="${l[piezas[i]].color}" stroke="#150a10" stroke-width="${m * 1.6}"/>`).join('')}</svg>`;
 }
 $('muestras').innerHTML = MUESTRAS.map((q, i) => boton(i, false, miniatura(q) + esc(q.nombre))).join('');
-alElegir('muestras', i => { decir(abrir(Object.assign({ desperdicio: s.desperdicio, plancha: s.plancha, gramos: s.gramos, papel: s.papel, espacio: s.espacio, limites: s.limites }, copiar(MUESTRAS[i])))); actualizar(); if (matchMedia('(max-width:860px)').matches) scrollTo({ top: 0 }); });
+alElegir('muestras', i => { decir(abrir(Object.assign(ajustes(), copiar(MUESTRAS[i])))); actualizar(); if (matchMedia('(max-width:860px)').matches) scrollTo({ top: 0 }); });
 $('familias').innerHTML = Object.keys(V.FAMILIAS).map(f => boton(f, false, miniatura({ patron: { tipo: 'gen', op: Object.assign({}, GEN, { familia: f, simetria: V.FAMILIAS[f].simetrias[0], ancho: 18, alto: 18, pieza: f === 'roseton' ? 3.4 : 4.5 }) } }) + V.FAMILIAS[f].nombre)).join('');
 
 async function arrancar(previo) {

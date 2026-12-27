@@ -7,6 +7,9 @@ Trasluz está abierto a cualquiera, y cada proyecto es individual. Está pensado
 - **Salida:** dos PDF en tamaño real, según el papel.
   - Plantilla de corte, para papel autoadhesivo: piezas numeradas y dirección de la veta.
   - Armado y resumen, para papel común: una copia sin cortar para armar encima, qué piezas llevan cada vidrio, lista de compras y presupuesto.
+  - El presupuesto incluye la cinta y el estaño. Los precios los pone cada uno, y lo que no tiene precio no se suma.
+  - Por ahora no hay una sola página del tamaño del panel: para una imprenta sirve el SVG.
+  - Los PDF se hacen sin sumar ninguna librería.
 - **Impresión:** A4, A3 o Carta. Lo que no entra se reparte en varias hojas, con marcas para unirlas. Cada hoja de plantilla y de armado lleva una regla de 10 cm y el aviso de imprimir al 100 %.
 - **Dibujo:** se hace en Inkscape o un programa parecido. Trasluz solo une las puntas que casi se tocan y avisa qué líneas no cierran.
 - **De foto a SVG:** una prueba, para marcador negro sobre papel blanco con buena luz. Con reglas fijas, sin IA. Queda solo si corregir el resultado lleva menos de 5 minutos.
@@ -25,17 +28,10 @@ Trasluz está abierto a cualquiera, y cada proyecto es individual. Está pensado
 - Plomo, vitrofusión y trabajos en 3D, como lámparas
 - Archivos para máquinas de corte
 
-## Preguntas abiertas
-
-1. ¿El presupuesto incluye la cinta y el estaño? Hoy solo pone precio al vidrio y da las cantidades del resto.
-2. ¿Hace falta también una sola página del tamaño del panel, para imprentas? Por ahora, el SVG en tamaño real cubre eso.
-
-Resuelta: los PDF se hacen sin sumar ninguna librería (`pdf.js`).
-
 ## Trabajo
 
-1. PDF para cortar: papeles, reparto en hojas, marcas y regla. **Hecho, falta la prueba en papel.**
-2. PDF de armado y resumen: copia sin cortar, colores, compras y presupuesto. Después, la prueba en papel.
+1. PDF para cortar: papeles, reparto en hojas, marcas y regla. **Hecho.**
+2. PDF de armado y resumen: copia sin cortar, colores, compras y presupuesto. **Hecho, falta la prueba en papel.**
 3. Prueba de foto a SVG: convertir algunos dibujos con marcador, medir cuánto lleva corregirlos, y decidir.
 4. Inglés, en la página y en los PDF.
 5. Pulgadas, en medidas, límites, planchas y regla.

@@ -1,4 +1,4 @@
-// El PDF para cortar, medido en el archivo: node pruebas/pdf.js (necesita Playwright)
+// Los PDF para cortar y para armar, medidos en el archivo: node pruebas/pdf.js (necesita Playwright)
 const { chromium } = require('playwright');
 const path = require('path');
 const MM = 25.4 / 72;
@@ -45,6 +45,8 @@ function leer(pdf) {
           res.push({
             nombre: `${m.nombre} ×${f} ${papel} espacio ${espacio}`, papel: r.papel, sueltos, hojas: r.hojas.map(h => [h.x, h.y]),
             piezas: d.piezas.map(p => (espacio ? Trazos.corte(p, espacio).d : Trazos.camino(p.curvas)).match(/-?[\d.]+/g).map(Number)),
+            limpias: d.piezas.map(p => Trazos.camino(p.curvas).match(/-?[\d.]+/g).map(Number)),
+            armado: Hojas.armadoYResumen(d, { papel, espacio, nombre: 'Ñandú', conColor: false, colorDe: () => '#336699', resumen: { medidas: '', vidrios: [{ color: '#336699', color2: '#ffffff', nombre: 'Veteado 1', piezas: d.piezas.map(p => p.numero), cantidad: '9 cm²', planchas: '1', costo: '$ 1' }], blancas: [], materiales: [], total: '', notas: [] } }),
             pdf: Hojas.plantillaDeCorte(d, { papel, espacio, nombre: 'Ñandú (1) \\ 日', conColor: true, colorDe: () => '#336699', giroDe: p => p.numero % 2 ? 30 : null }),
           });
         }
@@ -53,8 +55,11 @@ function leer(pdf) {
     return res;
   });
   let varias = 0;
-  for (const c of casos) {
-    const { bien, medidas, hojas } = leer(c.pdf);
+  for (const c of casos.flatMap(q => [q, Object.assign({}, q, { nombre: q.nombre + ', armado', pdf: q.armado, piezas: q.limpias, resumen: true })])) {
+    const { bien, medidas, hojas: todas } = leer(c.pdf);
+    // Las hojas del resumen van primero y no tienen regla.
+    const hojas = todas.filter(h => h.regla);
+    ver(c.nombre + ': cantidad de hojas', hojas.length === c.hojas.length && (c.resumen ? todas.length > hojas.length && !todas[0].regla : todas.length === hojas.length), [todas.length, hojas.length]);
     ver(c.nombre + ': archivo', bien && /^[\x00-\x7f]*$/.test(c.pdf));
     ver(c.nombre + ': papel', medidas.every(m => Math.abs(Math.min(...m) - c.papel.ancho) < 0.01 && Math.abs(Math.max(...m) - c.papel.alto) < 0.01), medidas[0]);
     ver(c.nombre + ': regla de 10 cm', hojas.every(h => { const xs = h.regla.map(q => q[0]); return Math.abs(Math.max(...xs) - Math.min(...xs) - 100) < 0.001; }));
@@ -77,7 +82,7 @@ function leer(pdf) {
     ver(c.nombre + ': las hojas coinciden en los rombos', mal < 0.005 && (hojas.length === 1 || Object.keys(veces).length > 0), mal);
     if (hojas.length > 1) varias++;
   }
-  console.log(`${casos.length} PDF, ${varias} de varias hojas, ${vistos} controles`);
+  console.log(`${casos.length * 2} PDF, ${varias} de varias hojas, ${vistos} controles`);
   console.log(malos ? 'FALLÓ ' + malos : 'TODO BIEN');
   await nav.close(); process.exit(malos ? 1 : 0);
 })();

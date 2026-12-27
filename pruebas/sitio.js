@@ -123,6 +123,11 @@ const ver = (nombre, bien, dato) => { if (!bien) malos++; console.log(bien ? 'bi
   // Compra.
   await solapa('compra'); await p.locator('#compra input').first().fill('1000');
   ver('costo', /\$/.test(await p.innerText('#total')), await p.innerText('#total'));
+  await p.fill('#precio-cinta', ''); const sinCinta = await p.innerText('#total');
+  await p.fill('#precio-cinta', '10'); const metros = +/([\d,]+) m/.exec(await p.innerText('#cinta-n'))[1].replace(',', '.');
+  const plata = t => +/\$ ([\d.,]+)/.exec(t)[1].replace(/\./g, '').replace(',', '.');
+  ver('la cinta se suma solo con precio', /Sin contar .*cinta/.test(sinCinta) && Math.abs(plata(await p.innerText('#total')) - plata(sinCinta) - metros * 10) < 0.011, [sinCinta, await p.innerText('#total')]);
+  const armado = await bajar('#bajar-armado-2'); ver('PDF de armado y resumen', /-armado\.pdf$/.test(armado.nombre) && /\(Total\)/.test(armado.texto) && /Copia para armar/.test(armado.texto));
   await p.click('#copiar-lista'); ver('copiar lista', /Cinta de cobre[\s\S]*Estaño \(estimado\): \d/.test(await p.evaluate(() => navigator.clipboard.readText())));
 
   // Guardar, enlace y archivo.

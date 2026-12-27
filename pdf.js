@@ -33,6 +33,33 @@ function cadena(t) {
   return '(' + r + ')';
 }
 
+// Anchos de Helvetica, en milésimas del cuerpo, del espacio (32) a la tilde (126).
+const ANCHOS = [278, 278, 355, 556, 556, 889, 667, 191, 333, 333, 389, 584, 278, 333, 278, 278,
+  556, 556, 556, 556, 556, 556, 556, 556, 556, 556, 278, 278, 584, 584, 584, 556,
+  1015, 667, 667, 722, 722, 667, 611, 778, 722, 278, 500, 667, 556, 833, 722, 778, 667, 778, 722, 667, 611, 722, 667, 944, 667, 667, 611, 278, 278, 278, 469, 556,
+  333, 556, 556, 500, 556, 556, 278, 556, 556, 222, 222, 500, 222, 833, 556, 556, 556, 556, 333, 500, 278, 556, 500, 722, 500, 500, 500, 334, 260, 334, 584];
+const ANCHOS_RAROS = { '…': 1000, '×': 584, '²': 333, '°': 400, '—': 1000 };
+// La negrita es un poco más ancha: con 8 % de más alcanza para que nada se encime.
+function anchoDe(t, cuerpo, negrita) {
+  let n = 0;
+  for (const c of String(t).normalize('NFC')) n += ANCHOS_RAROS[c] || ANCHOS[c.normalize('NFD').charCodeAt(0) - 32] || 556;
+  return n / 1000 * cuerpo * (negrita ? 1.08 : 1);
+}
+function acortar(t, ancho, cuerpo, negrita) {
+  if (anchoDe(t, cuerpo, negrita) <= ancho) return t;
+  let r = [...t];
+  while (r.length && anchoDe(r.join('') + '…', cuerpo, negrita) > ancho) r.pop();
+  return r.join('') + '…';
+}
+function enRenglones(t, ancho, cuerpo) {
+  const res = []; let r = '';
+  for (const palabra of t.split(' ')) {
+    const junto = r ? r + ' ' + palabra : palabra;
+    if (r && anchoDe(junto, cuerpo) > ancho) { res.push(r); r = palabra; } else r = junto;
+  }
+  return r ? [...res, r] : res;
+}
+
 // Una página se dibuja en mm, desde arriba a la izquierda, como la pantalla.
 function pagina(ancho, alto) {
   const l = [`${(PUNTOS).toFixed(8)} 0 0 ${(-PUNTOS).toFixed(8)} 0 ${(alto * PUNTOS).toFixed(5)} cm`, '1 j 1 J'];
@@ -43,6 +70,7 @@ function pagina(ancho, alto) {
     guardar() { l.push('q'); },
     volver() { l.push('Q'); },
     correr(x, y) { l.push(`1 0 0 1 ${num(x)} ${num(y)} cm`); },
+    escalar(k) { l.push(`${k.toFixed(6)} 0 0 ${k.toFixed(6)} 0 0 cm`); },
     recortar(x, y, w, h) { l.push(`${num(x)} ${num(y)} ${num(w)} ${num(h)} re W n`); },
     // d: camino como el de un SVG, solo con M, L, C y Z.
     camino(d, o) {
@@ -58,6 +86,8 @@ function pagina(ancho, alto) {
     texto(x, y, cuerpo, t, o = {}) {
       l.push(`BT /${o.negrita ? 'F2' : 'F1'} ${num(cuerpo)} Tf ${rgb(o.color || [0, 0, 0])} rg 1 0 0 -1 ${num(x)} ${num(y)} Tm ${cadena(t)} Tj ET`);
     },
+    // Para cifras: en negrita miden lo mismo.
+    aLaDerecha(x, y, cuerpo, t, o = {}) { this.texto(x - anchoDe(t, cuerpo), y, cuerpo, t, o); },
     // Todas las cifras de Helvetica miden lo mismo: 0,556 del cuerpo.
     numero(x, y, cuerpo, n) { this.texto(x - String(n).length * 0.278 * cuerpo, y + 0.358 * cuerpo, cuerpo, n); },
   };
@@ -163,7 +193,7 @@ function pie(g, reparto, hoja, { titulo, nombre, corta }) {
   if (total > 1) g.texto(MARGEN, y + 17, 2.6, corta
     ? 'Para unir: recortá esta hoja por la línea de trazos y pegala sobre la vecina, con los rombos encima de los rombos.'
     : 'Para unir: no recortes esta hoja. La vecina se pega encima, hasta la línea fina, con los rombos encima de los rombos.', { color: GRIS });
-  g.texto(derecha, y + 4, 2.8, nombre.length > 36 ? nombre.slice(0, 35) + '…' : nombre, { negrita: true });
+  g.texto(derecha, y + 4, 2.8, acortar(nombre, g.ancho - MARGEN - 18 - derecha, 2.8, true), { negrita: true });
   g.texto(derecha, y + 8, 2.8, titulo);
   g.texto(derecha, y + 12, 2.8, `Hoja ${hoja.numero} de ${total}, ${reparto.papel.nombre}`);
   if (total === 1) return;
@@ -209,5 +239,90 @@ function plantillaDeCorte(dibujo, o) {
   return armarPdf(paginas, `${o.nombre || 'Vitral'}: plantilla de corte`);
 }
 
-root.Hojas = { PAPELES, repartir, plantillaDeCorte };
+// ---------- armado y resumen, para papel común ----------
+const BORDE = 15, NEGRO = [0, 0, 0], RAYA = [0.8, 0.8, 0.8];
+const color = hex => [1, 3, 5].map(i => parseInt(hex.slice(i, i + 2), 16) / 255);
+
+// Hojas de texto que siguen en otra cuando no entra más.
+// r: {nombre, medidas, vidrios: [{color, color2 o null, nombre, piezas, cantidad, planchas, costo}],
+//     materiales: [{nombre, cantidad, costo}], total, faltan, notas}. Todo llega ya escrito.
+function resumen(dibujo, papel, nombre, r, o) {
+  const { ancho, alto } = PAPELES[papel], derecha = ancho - BORDE, piso = alto - BORDE - 6, paginas = [];
+  let g = null, y = 0;
+  const nueva = () => { g = pagina(ancho, alto); paginas.push(g); y = BORDE; };
+  const lugar = h => { if (y + h <= piso) return false; nueva(); return true; };
+  const raya = () => g.camino(`M${num(BORDE)} ${num(y)} L${num(derecha)} ${num(y)}`, { linea: RAYA, grosor: 0.2 });
+
+  nueva();
+  g.texto(BORDE, y + 6, 7, acortar(nombre, derecha - BORDE, 7, true), { negrita: true });
+  g.texto(BORDE, y + 13, 3.6, r.medidas, { color: GRIS });
+  y += 18;
+
+  // El dibujo entero, achicado, con los números.
+  const { caja } = dibujo, k = Math.min((derecha - BORDE) / caja.w, alto * 0.38 / caja.h, 1);
+  g.guardar();
+  g.correr(ancho / 2, y);
+  g.escalar(k);
+  g.correr(-caja.x - caja.w / 2, -caja.y);
+  for (const p of dibujo.piezas) g.camino(T.camino(p.curvas), { linea: NEGRO, grosor: 0.2 / k, relleno: claro(o.colorDe(p)) });
+  for (const p of dibujo.piezas) { const c = Math.min(p.aire * 0.9, 3 / k); if (c * k > 0.9) g.numero(p.centro[0], p.centro[1], c, p.numero); }
+  g.volver();
+  y += caja.h * k + 10;
+
+  const COSTO = derecha, PLANCHAS = derecha - 32, CANTIDAD = derecha - 54, TEXTO = BORDE + 14, anchoTexto = CANTIDAD - 24 - TEXTO;
+  const titulos = () => {
+    g.texto(BORDE, y + 4, 4.4, 'Vidrios', { negrita: true });
+    g.aLaDerecha(CANTIDAD, y + 4, 2.8, 'Con desperdicio', { color: GRIS });
+    g.aLaDerecha(PLANCHAS, y + 4, 2.8, 'Planchas', { color: GRIS });
+    g.aLaDerecha(COSTO, y + 4, 2.8, 'Costo', { color: GRIS });
+    y += 7; raya();
+  };
+  lugar(30); titulos();
+  for (const q of r.vidrios) {
+    const renglones = enRenglones((q.piezas.length === 1 ? 'Pieza ' : 'Piezas ') + q.piezas.join(', '), anchoTexto, 3.2);
+    let desde = 0;
+    // Una lista muy larga de piezas sigue en la hoja siguiente.
+    while (desde < renglones.length) {
+      if (lugar(16)) titulos();
+      const entran = Math.max(1, Math.floor((piso - y - 9) / 4.2)), parte = renglones.slice(desde, desde + entran);
+      if (!desde) {
+        const Q = (x1, x2, relleno) => g.camino(`M${num(x1)} ${num(y + 2)} L${num(x2)} ${num(y + 2)} L${num(x2)} ${num(y + 12)} L${num(x1)} ${num(y + 12)} Z`, { linea: NEGRO, grosor: 0.15, relleno });
+        if (q.color2) { Q(BORDE, BORDE + 5, color(q.color)); Q(BORDE + 5, BORDE + 10, color(q.color2)); } else Q(BORDE, BORDE + 10, color(q.color));
+        g.texto(TEXTO, y + 5.2, 3.6, q.nombre, { negrita: true });
+        g.aLaDerecha(CANTIDAD, y + 5.2, 3.2, q.cantidad);
+        g.aLaDerecha(PLANCHAS, y + 5.2, 3.2, q.planchas);
+        g.aLaDerecha(COSTO, y + 5.2, 3.2, q.costo);
+      } else g.texto(TEXTO, y + 5.2, 3.6, q.nombre + ', sigue', { negrita: true });
+      parte.forEach((t, i) => g.texto(TEXTO, y + 9.8 + i * 4.2, 3.2, t));
+      y += Math.max(14, 9.8 + parte.length * 4.2); desde += parte.length; raya();
+    }
+  }
+  if (r.blancas.length) for (const t of enRenglones(`Sin vidrio elegido: ${r.blancas.join(', ')}`, derecha - BORDE, 3.2)) { lugar(6); g.texto(BORDE, y + 5, 3.2, t); y += 4.6; }
+
+  y += 6; lugar(34);
+  g.texto(BORDE, y + 4, 4.4, 'Materiales', { negrita: true }); y += 7; raya();
+  for (const m of r.materiales) {
+    g.texto(BORDE, y + 5, 3.2, m.nombre);
+    g.aLaDerecha(PLANCHAS, y + 5, 3.2, m.cantidad); g.aLaDerecha(COSTO, y + 5, 3.2, m.costo);
+    y += 7.5; raya();
+  }
+  if (r.total) { g.texto(BORDE, y + 7, 4.4, 'Total', { negrita: true }); g.aLaDerecha(COSTO, y + 7, 4.4, r.total, { negrita: true }); y += 11; }
+  for (const nota of r.notas) for (const t of enRenglones(nota, derecha - BORDE, 2.8)) { lugar(5); g.texto(BORDE, y + 4.5, 2.8, t, { color: GRIS }); y += 4; }
+
+  paginas.forEach((q, i) => { q.texto(BORDE, alto - BORDE, 2.8, acortar(nombre, 100, 2.8), { color: GRIS }); q.aLaDerecha(derecha, alto - BORDE, 2.8, `Resumen, hoja ${i + 1} de ${paginas.length}`, { color: GRIS }); });
+  return paginas;
+}
+
+// Las mismas opciones que la de corte, más el resumen. El armado usa las líneas del dibujo,
+// sin el espacio para el estaño: ahí se apoyan las piezas ya cortadas.
+function armadoYResumen(dibujo, o) {
+  const nombre = o.nombre || 'Vitral';
+  const { paginas } = enHojas(dibujo, o, 'Copia para armar, no cortar', (g, p) => {
+    g.camino(T.camino(p.curvas), { linea: NEGRO, grosor: 0.2, relleno: o.conColor ? claro(o.colorDe(p)) : null });
+    g.numero(p.centro[0], p.centro[1], T.cuerpo(p), p.numero);
+  });
+  return armarPdf([...resumen(dibujo, o.papel, nombre, o.resumen, o), ...paginas], `${nombre}: armado y resumen`);
+}
+
+root.Hojas = { PAPELES, repartir, plantillaDeCorte, armadoYResumen };
 })(typeof self !== 'undefined' ? self : this);

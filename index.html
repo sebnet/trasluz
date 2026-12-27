@@ -113,12 +113,12 @@
         <p class="nota">Es opcional. Sin espacio, las piezas vecinas comparten la línea. Con espacio, cada pieza se achica la mitad de esa medida.</p>
       </section>
       <section>
-        <h2>Plantilla para cortar</h2>
+        <h2>Para imprimir</h2>
         <div class="opciones" id="papel" role="group" aria-label="Tamaño del papel"><button type="button" data-v="a4">A4</button><button type="button" data-v="a3">A3</button><button type="button" data-v="carta">Carta</button></div>
         <p class="nota" id="hojas-n"></p>
         <label class="tilde"><input id="con-color" type="checkbox"> Con los colores en claro</label>
-        <div class="fila"><button type="button" id="bajar-pdf" class="fuerte">Bajar PDF</button><button type="button" id="bajar-svg">Bajar SVG</button></div>
-        <p class="nota">El PDF es para papel autoadhesivo, en tamaño real. El SVG va entero, sin repartir, para Inkscape.</p>
+        <div class="fila"><button type="button" id="bajar-pdf" class="fuerte">PDF para cortar</button><button type="button" id="bajar-armado">PDF de armado</button><button type="button" id="bajar-svg">SVG</button></div>
+        <p class="nota">El de cortar va en papel autoadhesivo. El de armado va en papel común: trae el resumen con los vidrios y el costo, y una copia en tamaño real para apoyar las piezas. El SVG va entero, para Inkscape.</p>
       </section>
       <section>
         <h2>Piezas difíciles</h2>
@@ -143,9 +143,13 @@
         <label class="campo">Estaño por metro de unión <span><input id="gramos" type="number" min="10" max="400" step="5"> g</span></label>
         <p id="compra-blancas" class="nota"></p>
         <ul id="compra" class="compra"></ul>
+        <ul class="compra materiales">
+          <li><div>Cinta de cobre<small id="cinta-n"></small></div><label><small>Precio por metro</small><input type="number" min="0" step="any" id="precio-cinta"></label></li>
+          <li><div>Estaño<small id="estanio-n"></small></div><label><small>Precio por kilo</small><input type="number" min="0" step="any" id="precio-estanio"></label></li>
+        </ul>
         <p id="total"></p>
-        <button type="button" id="copiar-lista">Copiar la lista</button>
-        <p class="nota">Las planchas salen de la superficie, así que una pieza muy larga puede pedir una más. El precio es por plancha y lo ponés vos. El estaño es una estimación, contando las dos caras: ajustá los gramos con lo que gastes en un trabajo tuyo.</p>
+        <div class="fila"><button type="button" id="copiar-lista">Copiar la lista</button><button type="button" id="bajar-armado-2">PDF de armado y resumen</button></div>
+        <p class="nota">Las planchas salen de la superficie, así que una pieza muy larga puede pedir una más. Los precios los ponés vos, y el del vidrio es por plancha. Lo que no tiene precio no se suma. El estaño es una estimación, contando las dos caras: ajustá los gramos con lo que gastes en un trabajo tuyo.</p>
       </section>
     </div>
   </div>

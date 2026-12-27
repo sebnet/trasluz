@@ -83,6 +83,8 @@ select{flex:1;background:var(--alto)}
 #guardados{margin:8px 0}
 .compra{margin-top:12px}
 .compra li{display:grid;grid-template-columns:52px 1fr auto;gap:4px 12px;align-items:center;padding:12px 0;border-top:1px solid var(--linea)}
+.materiales{margin-top:0}
+.materiales li{grid-template-columns:1fr auto}
 .compra canvas{width:52px;height:52px;border-radius:6px;display:block}
 .compra small{display:block;color:var(--suave);font-size:14px}
 .compra input{width:96px}
