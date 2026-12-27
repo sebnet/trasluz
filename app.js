@@ -25,7 +25,8 @@ const copiar = x => JSON.parse(JSON.stringify(x));
 // s es todo lo que se guarda. d es el dibujo, ya en piezas y en su tamaño final.
 let s = null, base = null, d = null, claveBase = '', dificiles = [];
 let atras = [], adelante = [], ultima = '';
-let encima = 0, foco = 0, luz = [0.4, 0.25], forma = 0;
+// encima: la pieza bajo el puntero. foco: la del teclado. elegida: la que se tocó en Corte.
+let encima = 0, foco = 0, elegida = 0, marcadas = [], luz = [0.4, 0.25], forma = 0;
 
 const n1 = x => (Math.round(x * 10) / 10).toLocaleString('es-AR');
 const n2 = x => (Math.round(x * 100) / 100).toLocaleString('es-AR');
@@ -164,7 +165,7 @@ function abrir(q) {
     if (l.trazos.reduce((n, t) => n + t.length, 0) > 4000) return 'Ese dibujo tiene demasiadas líneas para esta página.';
   }
   if (s) { atras.push(foto()); adelante = []; ultima = ''; r.vista = s.vista === 'frente' ? 'frente' : 'luz'; r.solapa = s.solapa; }
-  s = r; foco = encima = 0; calcular();
+  s = r; foco = encima = elegida = 0; calcular();
   return '';
 }
 
@@ -191,10 +192,32 @@ function dibujar() {
     c.lineCap = 'round';
     for (const p of d.piezas) if (conVeta(p)) { const f = new Path2D(T.flecha(p, giroDe(p))); c.strokeStyle = 'rgba(20,6,12,.8)'; c.lineWidth = 4.5 * dpr / k; c.stroke(f); c.strokeStyle = '#fff'; c.lineWidth = 1.8 * dpr / k; c.stroke(f); }
   }
-  if (s.solapa === 'corte') { c.fillStyle = 'rgba(255,90,80,.38)'; for (const q of dificiles) c.fill(d.piezas[q.numero - 1].ruta, 'evenodd'); }
-  const m = d.piezas[(encima || foco) - 1];
+  const m = d.piezas[(encima || foco || elegida) - 1];
   if (m) { c.strokeStyle = s.vista === 'plantilla' ? '#c81e3a' : '#fff'; c.lineWidth = 2.5 * dpr / k; c.stroke(m.ruta); }
+  if (s.solapa === 'corte') numeros(c, m);
   marcas(c);
+}
+
+// Los números de la plantilla, también sobre el vidrio. Los de las piezas difíciles van
+// en un círculo rojo, igual que en la lista: teñir la pieza entera taparía su color.
+function numeros(c, resaltada) {
+  const { k, dpr } = marco, rojas = new Set(marcadas.map(q => q.numero));
+  c.textAlign = 'center'; c.textBaseline = 'middle'; c.lineJoin = 'round';
+  for (const p of d.piezas) {
+    const roja = rojas.has(p.numero);
+    if (!roja && s.vista === 'plantilla') continue;
+    const alto = Math.max(8 * dpr, Math.min(14 * dpr, p.aire * k * 0.8)) / k, [x, y] = p.centro;
+    c.font = `600 ${alto}px Figtree,sans-serif`;
+    if (roja) {
+      c.fillStyle = p === resaltada ? '#fff' : '#ff7a6e'; c.strokeStyle = '#2a1210'; c.lineWidth = alto * 0.1;
+      c.beginPath(); c.arc(x, y, Math.max(alto * 0.8, c.measureText(p.numero).width * 0.68), 0, 7); c.fill(); c.stroke();
+      c.fillStyle = '#2a1210';
+    } else {
+      c.strokeStyle = 'rgba(20,6,12,.85)'; c.lineWidth = alto * 0.3; c.strokeText(p.numero, x, y);
+      c.fillStyle = '#fff';
+    }
+    c.fillText(p.numero, x, y);
+  }
 }
 
 function vitral(c, w, h) {
@@ -218,6 +241,8 @@ function vitral(c, w, h) {
 
 function plantilla(c) {
   const { k, x, y, dpr } = marco, { caja } = d;
+  // En Corte, el número de las difíciles va en su círculo rojo.
+  const conCirculo = new Set(s.solapa === 'corte' ? marcadas.map(q => q.numero) : []);
   c.setTransform(k, 0, 0, k, x, y);
   c.fillStyle = '#fff'; c.fillRect(caja.x - 5, caja.y - 5, caja.w + 10, caja.h + 10);
   c.lineJoin = c.lineCap = 'round'; c.textAlign = 'center'; c.textBaseline = 'middle';
@@ -226,6 +251,7 @@ function plantilla(c) {
     if (s.conColor) { c.globalAlpha = 0.45; c.fillStyle = vidrioDe(p).color; c.fill(q.ruta, 'evenodd'); c.globalAlpha = 1; }
     c.strokeStyle = '#000'; c.lineWidth = dpr / k; c.stroke(q.ruta);
     if (conVeta(p)) c.stroke(new Path2D(T.flecha(p, giroDe(p))));
+    if (conCirculo.has(p.numero)) continue;
     c.fillStyle = '#000'; c.font = `${T.cuerpo(p)}px sans-serif`; c.fillText(p.numero, p.centro[0], p.centro[1]);
   }
 }
@@ -338,14 +364,35 @@ function solapaVidrios() {
   $('fila-reparto').hidden = !esGen(); if (esGen()) $('reparto').value = s.patron.op.reparto;
 }
 
+// Las difíciles, más las que se parten al dejar el espacio.
+function revisarEspacio() {
+  if (!s.espacio) return dificiles;
+  const ya = new Set(dificiles.map(q => q.numero));
+  const partidas = d.piezas.filter(p => !ya.has(p.numero) && T.corte(p, s.espacio).partes !== 1);
+  return dificiles.concat(partidas.map(p => ({ numero: p.numero, t: 'es tan angosta que se parte al dejar el espacio' })));
+}
+const NOMBRES_LIMITES = { angulo: ['punta más fina', '°'], ancho: ['parte más angosta', ' mm'], area: ['pieza más chica', ' cm²'], hundido: ['curva hacia adentro', ' %'] };
+function resaltarFila(mostrar) {
+  const n = encima || elegida;
+  for (const b of $('dificiles').querySelectorAll('button')) {
+    b.classList.toggle('toca', +b.dataset.n === n);
+    b.setAttribute('aria-pressed', +b.dataset.n === elegida);
+    if (mostrar && +b.dataset.n === elegida) b.scrollIntoView({ block: 'nearest' });
+  }
+}
+
 function solapaCorte() {
   poner('ancho', Math.round(d.caja.w) / 10); $('ancho').disabled = !d.piezas.length;
   $('alto-n').textContent = `Queda de ${n1(d.caja.h / 10)} cm de alto.`;
   poner('espacio', s.espacio); $('espacio-o').textContent = s.espacio ? n1(s.espacio) + ' mm' : 'sin espacio';
   $('con-color').checked = s.conColor;
-  const lista = dificiles.concat(d.piezas.filter(p => s.espacio && T.corte(p, s.espacio).partes !== 1 && !dificiles.some(q => q.numero === p.numero)).map(p => ({ numero: p.numero, t: 'es tan angosta que se parte al dejar el espacio' })));
-  $('dificiles-n').textContent = lista.length ? `${lista.length} de ${d.piezas.length} se pueden complicar. Están marcadas en rojo.` : d.piezas.length ? 'Ninguna. Todas las piezas cumplen los límites.' : '';
-  $('dificiles').innerHTML = lista.slice(0, 40).map(q => `<li class="mal"><b>${q.numero}</b><span>${q.t[0].toUpperCase() + q.t.slice(1)}.</span></li>`).join('');
+  const lista = marcadas = revisarEspacio();
+  $('dificiles-n').textContent = lista.length ? `${lista.length} de ${d.piezas.length} se ${lista.length === 1 ? 'puede' : 'pueden'} complicar. En el dibujo tienen el número en rojo. Tocá una para ver cuál es.` : d.piezas.length ? 'Ninguna. Todas las piezas cumplen los límites.' : '';
+  $('dificiles').innerHTML = lista.map(q => `<li class="mal"><button type="button" data-n="${q.numero}"><b>${q.numero}</b><span>${q.t[0].toUpperCase() + q.t.slice(1)}.</span></button></li>`).join('');
+  resaltarFila();
+  const cambiados = Object.keys(V.LIMITES).filter(l => s.limites[l] !== V.LIMITES[l]);
+  $('limites-cambiados').hidden = !cambiados.length;
+  $('limites-n').textContent = `Los límites están cambiados: ${cambiados.map(l => { const [nombre, u] = NOMBRES_LIMITES[l]; return `${nombre}, ${n1(s.limites[l])}${u} en vez de ${n1(V.LIMITES[l])}${u}`; }).join('; ')}.`;
   for (const l of Object.keys(V.LIMITES)) poner('l-' + l, s.limites[l]);
 }
 
@@ -373,7 +420,7 @@ const decir = t => { $('aviso').textContent = t; };
 
 // ---------- controles ----------
 alElegir('vista', q => { s.vista = q; actualizar(); });
-alElegir('solapas', q => { s.solapa = q; decir(''); actualizar(); });
+alElegir('solapas', q => { s.solapa = q; elegida = 0; decir(''); actualizar(); });
 $('deshacer').addEventListener('click', () => mover(atras, adelante));
 $('rehacer').addEventListener('click', () => mover(adelante, atras));
 document.addEventListener('keydown', ev => {
@@ -412,9 +459,28 @@ $('ancho').addEventListener('change', () => {
 });
 $('espacio').addEventListener('input', () => cambiar(() => { s.espacio = +$('espacio').value; }, { grupo: 'espacio' }));
 $('con-color').addEventListener('change', () => { s.conColor = $('con-color').checked; actualizar(); });
+function ponerLimites(limites) {
+  s.limites = limites; elegida = 0;
+  if (esGen()) s.piezas = null;
+  calcular(); actualizar();
+}
 for (const l of Object.keys(V.LIMITES)) $('l-' + l).addEventListener('change', () => {
-  const q = $('l-' + l); s.limites = Object.assign({}, s.limites, { [l]: entre(q.value, +q.min, +q.max, V.LIMITES[l]) });
-  q.value = s.limites[l]; if (esGen()) s.piezas = null; calcular(); actualizar();
+  const q = $('l-' + l), valor = entre(q.value, +q.min, +q.max, V.LIMITES[l]);
+  q.value = valor; ponerLimites(Object.assign({}, s.limites, { [l]: valor }));
+});
+$('limites-volver').addEventListener('click', () => ponerLimites(Object.assign({}, V.LIMITES)));
+// La rueda sobre un campo con foco le cambia el número: al bajar por la página se movían los límites solos.
+document.addEventListener('wheel', ev => { if (ev.target.type === 'number' && ev.target === document.activeElement) ev.target.blur(); }, { passive: true });
+
+// Cada fila de la lista resalta su pieza.
+const filaDe = ev => ev.target.closest('button[data-n]');
+for (const t of ['pointerover', 'focusin']) $('dificiles').addEventListener(t, ev => { const b = filaDe(ev); if (b) { encima = +b.dataset.n; resaltarFila(); redibujar(); } });
+for (const t of ['pointerout', 'focusout']) $('dificiles').addEventListener(t, () => { encima = 0; resaltarFila(); redibujar(); });
+$('dificiles').addEventListener('click', ev => {
+  const b = filaDe(ev); if (!b) return;
+  elegida = elegida === +b.dataset.n ? 0 : +b.dataset.n;
+  resaltarFila(); redibujar();
+  if (elegida && matchMedia('(max-width:860px)').matches) $('escena').scrollIntoView({ block: 'start' });
 });
 $('desperdicio').addEventListener('input', () => { s.desperdicio = +$('desperdicio').value; actualizar(); });
 $('gramos').addEventListener('change', () => { s.gramos = entre($('gramos').value, 10, 400, 80); $('gramos').value = s.gramos; actualizar(); });
@@ -438,6 +504,14 @@ const pintarPieza = p => { if (p) s.piezas[p.numero - 1] = s.activo; };
 lienzo.addEventListener('pointerdown', ev => {
   if (ev.button || !marco || !d.piezas.length) return;
   lienzo.setPointerCapture(ev.pointerId); foco = 0;
+  // En Corte se toca para saber qué pieza es, no para pintarla.
+  if (s.solapa === 'corte') {
+    const [p] = apuntar(ev), n = p ? p.numero : 0;
+    elegida = elegida === n ? 0 : n;
+    if (ev.pointerType !== 'mouse') encima = 0;
+    resaltarFila(!matchMedia('(max-width:860px)').matches); redibujar();
+    return;
+  }
   const [p, q] = apuntar(ev); gesto = { antes: foto(), p, q };
   if (s.herramienta === 'pintar') pintarPieza(p);
   redibujar();
@@ -451,6 +525,7 @@ lienzo.addEventListener('pointermove', ev => {
     const dx = q[0] - gesto.q[0], dy = q[1] - gesto.q[1];
     if (Math.hypot(dx, dy) * marco.k > 8 * marco.dpr) s.giros[gesto.p.numero] = (Math.round(Math.atan2(dy, dx) * 180 / Math.PI) + 180) % 180;
   }
+  if (s.solapa === 'corte') resaltarFila();
   redibujar();
 });
 function soltar(ev) {
@@ -462,12 +537,13 @@ function soltar(ev) {
 }
 lienzo.addEventListener('pointerup', soltar);
 lienzo.addEventListener('pointercancel', soltar);
-lienzo.addEventListener('pointerleave', () => { encima = 0; redibujar(); });
+lienzo.addEventListener('pointerleave', () => { encima = 0; resaltarFila(); redibujar(); });
 lienzo.addEventListener('keydown', ev => {
   const n = d.piezas.length; if (!n) return;
   const p = d.piezas[foco - 1];
   if (/^Arrow(Right|Down)$/.test(ev.key)) foco = foco % n + 1;
   else if (/^Arrow(Left|Up)$/.test(ev.key)) foco = foco > 1 ? foco - 1 : n;
+  else if (/^(Enter| )$/.test(ev.key) && p && s.solapa === 'corte') { elegida = elegida === foco ? 0 : foco; resaltarFila(true); }
   else if (/^(Enter| )$/.test(ev.key) && p) cambiar(() => pintarPieza(p));
   else if (/^[[\]]$/.test(ev.key) && p) cambiar(() => { s.giros[foco] = (giroDe(p) + (ev.key === ']' ? 15 : 165)) % 180; }, { grupo: 'giro' + foco });
   else return;

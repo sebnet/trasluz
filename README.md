@@ -4,7 +4,7 @@ Un taller de vitrales en el navegador. Elegís un dibujo, lo pintás con distint
 
 - **Dibujo:** hay muestras, un generador geométrico (Penrose, estrellas árabes y rosetones), y se puede abrir cualquier SVG hecho con líneas. La página encuentra sola las piezas cerradas y marca las líneas que no cierran.
 - **Vidrios:** catedral, martillado, con relieve, agua, con burbujas, opalescente, veteado, con nubes e iridiscente. En los que tienen veta se gira pieza por pieza, y sale como flecha en la plantilla.
-- **Corte:** tamaño final, espacio para el estaño y aviso de las piezas difíciles.
+- **Corte:** tamaño final, espacio para el estaño y aviso de las piezas difíciles, con los números sobre el dibujo.
 - **Compra:** cuánto vidrio de cada uno, con desperdicio, planchas y costo, los metros de cinta de cobre y el estaño estimado.
 - **Guardar:** en el navegador, en un archivo o en un enlace que lleva el diseño adentro.
 

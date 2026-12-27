@@ -68,6 +68,13 @@ select{flex:1;background:var(--alto)}
 .lista b{flex:none;min-width:28px;height:28px;padding:0 6px;border-radius:14px;display:grid;place-items:center;font-size:14px;background:#ffd35c;color:#2a1210}
 .lista .mal b{background:#ff7a6e}
 .lista button{padding:0 10px}
+#dificiles{margin-top:8px}
+#dificiles li{padding:0}
+#dificiles button{display:flex;align-items:center;gap:10px;width:100%;padding:7px 8px;border-color:transparent;text-align:left;font-size:15px}
+#dificiles button.toca,#dificiles button[aria-pressed=true]{background:var(--fondo);color:var(--tinta);border-color:var(--luz)}
+#dificiles button.toca b{background:#fff}
+#limites-cambiados{margin:12px 0;padding:12px;border:1px solid var(--luz);border-radius:6px}
+#limites-cambiados button{margin-top:10px}
 #guardados{margin:8px 0}
 .compra{margin-top:12px}
 .compra li{display:grid;grid-template-columns:52px 1fr auto;gap:4px 12px;align-items:center;padding:12px 0;border-top:1px solid var(--linea)}

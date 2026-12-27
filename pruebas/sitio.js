@@ -49,6 +49,28 @@ const ver = (nombre, bien, dato) => { if (!bien) malos++; console.log(bien ? 'bi
   const vuelta = await p.evaluate(t => { const d = Trazos.encontrar(Trazos.leerSvg(t).trazos, 0); return d.piezas.length; }, svg.texto.replace(/<g [^>]*capa-vetas[\s\S]*?<\/g>/, ''));
   ver('la plantilla se vuelve a abrir', vuelta === 23, vuelta);
 
+  // Números, lista de difíciles y límites.
+  const filas = () => p.locator('#dificiles button'), piezasAntes = (await estado()).piezas.join();
+  await p.click('#vista [data-v=luz]'); await p.waitForTimeout(150);
+  const lienzo = () => p.evaluate(() => { const z = document.getElementById('lienzo'), q = z.getContext('2d').getImageData(0, 0, z.width, z.height).data; let h = 0; for (let i = 0; i < q.length; i += 4) h = (h * 31 + q[i] + q[i + 1] * 7) | 0; return h; });
+  await p.mouse.move(5, 5); await p.waitForTimeout(100); const enCorte = await lienzo();
+  await solapa('compra'); await p.mouse.move(5, 5); await p.waitForTimeout(100); ver('números sobre el vidrio en Corte', enCorte !== await lienzo()); await solapa('corte');
+  ver('límites de entrada, sin aviso', !(await p.isVisible('#limites-cambiados')));
+  await p.click('summary'); await p.fill('#l-area', '10'); await p.press('#l-area', 'Tab'); const muchas = await filas().count();
+  ver('límites cambiados, con aviso', muchas > 3 && /pieza más chica, 10 cm² en vez de 1,5 cm²/.test(await p.innerText('#limites-n')), await p.innerText('#limites-n'));
+  await p.mouse.move(5, 5); await p.waitForTimeout(100); const quieto = await lienzo();
+  await filas().first().hover(); await p.waitForTimeout(100); ver('la fila resalta la pieza', quieto !== await lienzo());
+  await filas().first().click(); const n = await filas().first().getAttribute('data-n');
+  await p.mouse.move(5, 5); await p.waitForTimeout(100); ver('al tocarla queda marcada', quieto !== await lienzo() && await filas().first().getAttribute('aria-pressed') === 'true');
+  await filas().first().click();
+  const caja = await p.locator('#lienzo').boundingBox(); let hallada = '';
+  for (let i = 1; i < 20 && !hallada; i++) for (let j = 1; j < 20 && !hallada; j++) { await p.mouse.move(caja.x + caja.width * i / 20, caja.y + caja.height * j / 20); hallada = await p.evaluate(n => document.querySelector('#dificiles .toca')?.dataset.n === n ? n : '', n); }
+  await p.mouse.down(); await p.mouse.up();
+  ver('la pieza resalta su fila y no se pinta', hallada === n && await filas().first().getAttribute('aria-pressed') === 'true' && (await estado()).piezas.join() === piezasAntes);
+  await p.click('#l-area'); await p.mouse.wheel(0, 100); await p.mouse.wheel(0, 100); await p.waitForTimeout(150);
+  ver('la rueda no cambia los límites', (await estado()).limites.area === 10, (await estado()).limites.area);
+  await p.click('#limites-volver'); ver('volver a los límites', (await estado()).limites.area === 1.5 && !(await p.isVisible('#limites-cambiados')));
+
   // Compra.
   await solapa('compra'); await p.locator('#compra input').first().fill('1000');
   ver('costo', /\$/.test(await p.innerText('#total')), await p.innerText('#total'));
