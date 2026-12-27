@@ -32,9 +32,13 @@ let encima = 0, foco = 0, elegida = 0, marcadas = [], elegidas = new Set(), luz 
 const n1 = x => (Math.round(x * 10) / 10).toLocaleString('es-AR');
 const n2 = x => (Math.round(x * 100) / 100).toLocaleString('es-AR');
 const esc = t => String(t).replace(/[&<>"']/g, c => '&#' + c.charCodeAt(0) + ';');
-const vidrioDe = p => s.vidrios[s.piezas[p.numero - 1]] || s.vidrios[0];
+// Una pieza en blanco, sin vidrio todavía, lleva -1 en s.piezas.
+const BLANCO = -1, SIN_VIDRIO = { color: '#ffffff', color2: '#ffffff', tipo: 'catedral', precio: 0, vacio: true };
+const enBlanco = p => s.piezas[p.numero - 1] === BLANCO;
+const todoEnBlanco = () => !!s.piezas?.length && s.piezas.every(i => i === BLANCO);
+const vidrioDe = p => enBlanco(p) ? SIN_VIDRIO : s.vidrios[s.piezas[p.numero - 1]] || s.vidrios[0];
 const giroDe = p => s.giros[p.numero] ?? (p.natural = p.natural ?? T.direccion(p));
-const mismoVidrio = (a, b) => a.color === b.color && a.tipo === b.tipo && (!TIPOS[a.tipo].dos || a.color2 === b.color2);
+const mismoVidrio = (a, b) => !a.vacio === !b.vacio && a.color === b.color && a.tipo === b.tipo && (!TIPOS[a.tipo].dos || a.color2 === b.color2);
 const conVeta = p => !!TIPOS[vidrioDe(p).tipo].veta;
 const esGen = () => s.patron.tipo === 'gen';
 
@@ -59,6 +63,8 @@ function calcular() {
   const f = base && !esGen() && s.ancho ? s.ancho * 10 / base.caja.w : 1;
   d = base ? (f === 1 ? base : T.escalar(base, f)) : { piezas: [], unidas: [], abiertas: [], sobras: [], astillas: [], borde: [], caja: { x: 0, y: 0, w: 100, h: 100 }, vacio: true };
   d.piezas.forEach(p => { p.ruta = new Path2D(T.camino(p.curvas)); });
+  // Un dibujo en blanco sigue en blanco aunque cambien sus piezas.
+  if (todoEnBlanco() && s.piezas.length !== d.piezas.length) { s.piezas = d.piezas.map(() => BLANCO); s.giros = {}; }
   if (!s.piezas || s.piezas.length !== d.piezas.length || s.piezas.some(i => !(i < s.vidrios.length))) { s.piezas = repartir(); s.giros = {}; }
   dificiles = revisarCorte();
   forma++;
@@ -111,10 +117,10 @@ function revisarCorte() {
 function ordenarVidrios(q) {
   const primero = q.vidrios.map(g => q.vidrios.findIndex(x => mismoVidrio(x, g)));
   primero.forEach((j, i) => { if (!q.vidrios[j].precio) q.vidrios[j].precio = q.vidrios[i].precio; });
-  const piezas = q.piezas.map(i => primero[i]), usados = new Set(piezas);
+  const piezas = q.piezas.map(i => primero[i] ?? BLANCO), usados = new Set(piezas);
   const quedan = q.vidrios.map((_, i) => i).filter(i => i < DE_PALETA || usados.has(i));
   const nuevo = new Map(quedan.map((viejo, i) => [viejo, i]));
-  q.piezas = piezas.map(i => nuevo.get(i));
+  q.piezas = piezas.map(i => nuevo.get(i) ?? BLANCO);
   q.vidrios = quedan.map(i => q.vidrios[i]);
 }
 
@@ -153,7 +159,7 @@ function sanear(q) {
     const l = q.vidrios.slice(0, MAX_VIDRIOS).map(vidrio).filter(Boolean);
     if (l.length) r.vidrios = l;
   }
-  if (Array.isArray(q.piezas) && q.piezas.every(i => Number.isInteger(i) && i >= 0 && i < r.vidrios.length)) r.piezas = q.piezas.slice(0, 5000);
+  if (Array.isArray(q.piezas) && q.piezas.every(i => Number.isInteger(i) && i >= BLANCO && i < r.vidrios.length)) r.piezas = q.piezas.slice(0, 5000);
   if (q.giros && typeof q.giros === 'object') for (const [k, g] of Object.entries(q.giros).slice(0, 5000)) if (/^\d+$/.test(k) && Number.isFinite(+g)) r.giros[k] = ((Math.round(+g) % 180) + 180) % 180;
   r.ancho = q.ancho ? entre(q.ancho, 3, 200, null) : null;
   r.tolerancia = entre(q.tolerancia, 0, 5, 1.5); r.espacio = entre(q.espacio, 0, 3, 0);
@@ -203,18 +209,20 @@ function dibujar() {
   if (!d.piezas.length) return marcas(c);
   if (s.vista === 'plantilla') plantilla(c); else vitral(c, w, h);
   c.setTransform(k, 0, 0, k, x, y);
+  // Blanco sobre los vidrios; rojo donde el blanco no se vería.
+  const resalte = p => s.vista === 'plantilla' || enBlanco(p) ? '#c81e3a' : '#fff';
   const viendoVidrios = s.solapa === 'vidrios';
   if (viendoVidrios) for (const n of elegidas) {
-    const { ruta } = d.piezas[n - 1];
+    const p = d.piezas[n - 1], { ruta } = p;
     c.strokeStyle = '#14060c'; c.lineWidth = 6 * dpr / k; c.stroke(ruta);
-    c.strokeStyle = s.vista === 'plantilla' ? '#c81e3a' : '#fff'; c.lineWidth = 3 * dpr / k; c.stroke(ruta);
+    c.strokeStyle = resalte(p); c.lineWidth = 3 * dpr / k; c.stroke(ruta);
   }
   if (viendoVidrios && s.vista !== 'plantilla') {
     c.lineCap = 'round';
     for (const p of piezasElegidas()) if (conVeta(p)) { const f = new Path2D(T.flecha(p, giroDe(p))); c.strokeStyle = 'rgba(20,6,12,.8)'; c.lineWidth = 4.5 * dpr / k; c.stroke(f); c.strokeStyle = '#fff'; c.lineWidth = 1.8 * dpr / k; c.stroke(f); }
   }
   const m = d.piezas[(encima || foco || elegida) - 1];
-  if (m) { c.strokeStyle = s.vista === 'plantilla' ? '#c81e3a' : '#fff'; c.lineWidth = (viendoVidrios ? 1.5 : 2.5) * dpr / k; c.stroke(m.ruta); }
+  if (m) { c.strokeStyle = resalte(m); c.lineWidth = (viendoVidrios ? 1.5 : 2.5) * dpr / k; c.stroke(m.ruta); }
   if (s.solapa === 'corte') numeros(c, m);
   marcas(c);
 }
@@ -254,6 +262,8 @@ function vitral(c, w, h) {
     c.save(); c.globalAlpha = 0.45; c.imageSmoothingQuality = 'high'; c.drawImage(m, 0, 0, w, h); c.restore();
   }
   c.drawImage(hoja, 0, 0);
+  c.setTransform(k, 0, 0, k, x, y); c.fillStyle = s.vista === 'luz' ? '#f3eee9' : '#cfc9c5';
+  for (const p of d.piezas) if (enBlanco(p)) c.fill(p.ruta, 'evenodd');
   // Estaño: línea oscura con luz atrás, plateada sin ella.
   c.setTransform(k, 0, 0, k, x, y); c.lineJoin = c.lineCap = 'round';
   const pasos = s.vista === 'luz' ? [['#120a0d', 1], ['rgba(222,200,204,.32)', 0.22]] : [['#1c191d', 1], ['#77757c', 0.72], ['#c9c8cf', 0.26]];
@@ -325,11 +335,15 @@ const poner = (id, valor) => { if (document.activeElement !== $(id) || $(id).typ
 
 function cuentas() {
   const r = s.vidrios.map(() => ({ neto: 0, piezas: 0, planchas: 0, bruto: 0 }));
-  let cinta = 0;
-  for (const p of d.piezas) { const c = r[s.piezas[p.numero - 1]], q = T.corte(p, s.espacio); c.neto += q.area / 100; c.piezas++; cinta += q.largo; }
+  let cinta = 0, blancas = 0;
+  for (const p of d.piezas) {
+    const q = T.corte(p, s.espacio); cinta += q.largo;
+    if (enBlanco(p)) { blancas++; continue; }
+    const c = r[s.piezas[p.numero - 1]]; c.neto += q.area / 100; c.piezas++;
+  }
   const una = s.plancha[0] * s.plancha[1];
   r.forEach(c => { c.bruto = c.neto * (1 + s.desperdicio / 100); c.planchas = c.neto ? Math.ceil(c.bruto / una - 1e-9) : 0; });
-  return { vidrios: r, cinta: cinta / 1000 * 1.1, estanio: T.uniones(d) * s.gramos, costo: r.reduce((t, c, i) => t + c.planchas * s.vidrios[i].precio, 0) };
+  return { vidrios: r, blancas, cinta: cinta / 1000 * 1.1, estanio: T.uniones(d) * s.gramos, costo: r.reduce((t, c, i) => t + c.planchas * s.vidrios[i].precio, 0) };
 }
 const nombreVidrio = i => `${TIPOS[s.vidrios[i].tipo].nombre} ${i + 1}`;
 
@@ -381,28 +395,30 @@ function iguales() {
 
 function solapaVidrios() {
   const pintando = s.herramienta === 'pintar', n = elegidas.size, piezas = piezasElegidas();
-  const actuales = pintando ? [s.pincel] : piezas.map(vidrioDe), g = actuales[0];
+  const actuales = pintando ? [s.pincel] : piezas.map(vidrioDe);
+  // Una pieza en blanco muestra el último vidrio usado, que es el que va a recibir.
+  const g = actuales[0]?.vacio ? s.pincel : actuales[0], blancas = actuales.filter(x => x.vacio).length;
   const c = cuentas().vidrios, tipos = Object.entries(TIPOS);
   marcar('herramienta', s.herramienta);
   $('ayuda-herramienta').textContent = pintando ? 'Armá el pincel y tocá las piezas que querés pintar. Si arrastrás, pintás varias.' : 'Tocá una pieza para cambiarle el vidrio. Para elegir varias, arrastrá sobre ellas o tocá con Shift.';
 
   $('editar').hidden = !g;
   if (g) {
-    const distintos = actuales.some(x => !mismoVidrio(x, g));
+    const distintos = actuales.some(x => !mismoVidrio(x, actuales[0]));
     $('editar-n').textContent = pintando ? 'Pincel' : n === 1 ? `Pieza ${piezas[0].numero}` : `${n} piezas elegidas`;
-    $('editar-detalle').textContent = pintando ? 'Cambiarlo no toca lo que ya pintaste.' : distintos ? 'Tienen vidrios distintos. Lo que cambies se cambia en todas las elegidas.' : n === 1 ? 'Lo que cambies acá cambia solo esta pieza.' : 'Lo que cambies acá cambia solo las elegidas.';
+    $('editar-detalle').textContent = pintando ? 'Cambiarlo no toca lo que ya pintaste.'  : blancas === n ? `${n === 1 ? 'Está' : 'Están'} en blanco. Elegí un tipo de vidrio o un color.` : distintos ? 'Tienen vidrios distintos. Lo que cambies se cambia en todas las elegidas.' : n === 1 ? 'Lo que cambies acá cambia solo esta pieza.' : 'Lo que cambies acá cambia solo las elegidas.';
     $('color').value = g.color; $('color2').value = g.color2; $('fila-color2').hidden = !actuales.some(x => TIPOS[x.tipo].dos);
-    $('tipos').innerHTML = tipos.map(([k, q]) => boton(k, actuales.every(x => x.tipo === k), `<canvas></canvas><span>${q.nombre}</span>`)).join('');
+    $('tipos').innerHTML = tipos.map(([k, q]) => boton(k, actuales.every(x => !x.vacio && x.tipo === k), `<canvas></canvas><span>${q.nombre}</span>`)).join('');
     pintarMuestras(tipos.map(([k]) => Object.assign({}, g, { tipo: k })), [...$('tipos').querySelectorAll('canvas')]);
-    $('tipo-detalle').textContent = actuales.every(x => x.tipo === g.tipo) ? TIPOS[g.tipo].detalle + '.' : '';
+    $('tipo-detalle').textContent = actuales.every(x => !x.vacio && x.tipo === g.tipo) ? TIPOS[g.tipo].detalle + '.' : '';
     const veteada = piezas.find(conVeta);
     $('fila-veta').hidden = pintando || !veteada;
     if (veteada) { const giro = Math.round(giroDe(veteada)); poner('veta', (giro % 180 + 180) % 180); $('veta-o').textContent = $('veta').value + '°'; }
   }
   $('acciones').hidden = pintando;
   const otras = n ? iguales().length : 0;
-  $('elegir-iguales').hidden = otras <= n; $('elegir-iguales').textContent = `Elegir las ${otras} iguales`;
-  $('copiar-vidrio').hidden = !n; $('soltar').hidden = !n; $('elegir-todas').hidden = n === d.piezas.length;
+  $('elegir-iguales').hidden = otras <= n; $('elegir-iguales').textContent = `Elegir las ${otras} ${blancas === n ? 'en blanco' : 'iguales'}`;
+  $('copiar-vidrio').hidden = !n || piezas[0] && enBlanco(piezas[0]); $('borrar-vidrio').hidden = !n || blancas === n; $('todo-blanco').hidden = !!n || todoEnBlanco(); $('sugeridos').hidden = !!n; $('soltar').hidden = !n; $('elegir-todas').hidden = n === d.piezas.length;
 
   $('ayuda-vidrios').textContent = (pintando ? 'Tocá uno para usarlo de pincel.' : n ? `Tocá uno para ponérselo a ${n === 1 ? 'la pieza elegida' : 'las piezas elegidas'}.` : 'Tocá uno para pintar con él.') + ' El número es cuánto lleva en cm².';
   $('vidrios').innerHTML = s.vidrios.map((q, i) => boton(i, !!g && actuales.every(x => mismoVidrio(x, q)), `<canvas></canvas><span>${Math.round(c[i].neto)}</span>`, `aria-label="${nombreVidrio(i)}, ${Math.round(c[i].neto)} cm²"`)).join('');
@@ -445,7 +461,10 @@ function solapaCorte() {
 function solapaCompra() {
   poner('plancha-w', s.plancha[0]); poner('plancha-h', s.plancha[1]); poner('desperdicio', s.desperdicio); poner('gramos', s.gramos);
   $('desperdicio-o').textContent = s.desperdicio + ' %';
-  const c = cuentas(), usados = c.vidrios.map((q, i) => i).filter(i => c.vidrios[i].piezas);
+  const c = cuentas();
+  $('compra-blancas').hidden = !c.blancas;
+  $('compra-blancas').textContent = `${c.blancas === 1 ? 'Falta elegir el vidrio de 1 pieza' : `Falta elegir el vidrio de ${c.blancas} piezas`}. No ${c.blancas === 1 ? 'está' : 'están'} en esta lista.`;
+  const usados = c.vidrios.map((q, i) => i).filter(i => c.vidrios[i].piezas);
   if (!$('compra').contains(document.activeElement) || $('compra').children.length !== usados.length) {
     $('compra').innerHTML = usados.map(i => `<li><canvas></canvas><div>${nombreVidrio(i)}<small id="compra-${i}"></small></div><label><small>Precio</small><input type="number" min="0" step="any" id="precio-${i}" data-i="${i}" value="${s.vidrios[i].precio || ''}" aria-label="Precio por plancha de ${nombreVidrio(i)}"></label></li>`).join('');
     pintarMuestras(usados.map(i => s.vidrios[i]), [...$('compra').querySelectorAll('canvas')]);
@@ -460,7 +479,7 @@ function textoCompra() {
   const c = cuentas();
   return [`${s.nombre}: ${n1(d.caja.w / 10)} × ${n1(d.caja.h / 10)} cm, ${d.piezas.length} piezas`,
     ...c.vidrios.flatMap((q, i) => q.piezas ? [`- ${nombreVidrio(i)} (${s.vidrios[i].color}${TIPOS[s.vidrios[i].tipo].dos ? ' y ' + s.vidrios[i].color2 : ''}): ${Math.round(q.bruto)} cm², ${q.planchas} de ${s.plancha[0]} × ${s.plancha[1]} cm${s.vidrios[i].precio ? ', $ ' + n2(q.planchas * s.vidrios[i].precio) : ''}`] : []),
-    `- Cinta de cobre: ${n1(c.cinta)} m`, `- Estaño (estimado): ${redondear(c.estanio)} g`, ...(c.costo ? [`Total vidrio: $ ${n2(c.costo)}`] : [])].join('\n');
+    ...(c.blancas ? [`- Piezas sin vidrio elegido: ${c.blancas}`] : []), `- Cinta de cobre: ${n1(c.cinta)} m`, `- Estaño (estimado): ${redondear(c.estanio)} g`, ...(c.costo ? [`Total vidrio: $ ${n2(c.costo)}`] : [])].join('\n');
 }
 
 const decir = t => { $('aviso').textContent = t; };
@@ -482,7 +501,7 @@ document.addEventListener('keydown', ev => {
 const gen = (cambio, grupo) => cambiar(() => {
   const op = Object.assign({}, GEN, esGen() ? s.patron.op : {}, cambio);
   if (!esGen()) { s.nombre = V.FAMILIAS[op.familia].nombre; s.ancho = null; }
-  s.patron = { tipo: 'gen', op }; s.piezas = null;
+  s.patron = { tipo: 'gen', op }; if (!todoEnBlanco() || 'reparto' in cambio) s.piezas = null;
 }, { dibujo: true, grupo });
 alElegir('familias', f => gen({ familia: f, simetria: V.FAMILIAS[f].simetrias[0] }));
 alElegir('simetria', n => gen({ simetria: +n }));
@@ -504,13 +523,14 @@ function cambiarVidrio(cambio, grupo) {
     for (const n of elegidas) {
       const i = s.piezas[n - 1];
       if (!nuevos.has(i)) {
-        const g = Object.assign({}, s.vidrios[i], cambio);
+        const antes = s.vidrios[i] || s.pincel, g = Object.assign({}, antes, cambio);
         // Otro tipo de vidrio tiene otro precio.
-        if (g.tipo !== s.vidrios[i].tipo && !('precio' in cambio)) g.precio = 0;
+        if (g.tipo !== antes.tipo && !('precio' in cambio)) g.precio = 0;
         nuevos.set(i, s.vidrios.push(g) - 1);
       }
       s.piezas[n - 1] = nuevos.get(i);
     }
+    s.pincel = copiar(vidrioDe(piezasElegidas()[0]));
   }, { grupo: grupo && grupo + [...elegidas].join() });
 }
 function pintarCon(g) { s.pincel = copiar(g); s.herramienta = 'pintar'; elegidas.clear(); actualizar(); }
@@ -523,6 +543,20 @@ const elegir = numeros => { elegidas = new Set(numeros); actualizar(); };
 $('elegir-iguales').addEventListener('click', () => elegir(iguales()));
 $('elegir-todas').addEventListener('click', () => elegir(d.piezas.map(p => p.numero)));
 $('soltar').addEventListener('click', () => elegir([]));
+$('borrar-vidrio').addEventListener('click', () => cambiar(() => { for (const n of elegidas) { s.piezas[n - 1] = BLANCO; delete s.giros[n]; } }));
+
+// Empezar de cero, o volver a los colores con los que se abrió el dibujo.
+function vaciar() {
+  elegidas.clear(); s.herramienta = 'elegir'; s.solapa = 'vidrios';
+  cambiar(() => { s.piezas = d.piezas.map(() => BLANCO); s.giros = {}; });
+}
+for (const id of ['empezar-blanco', 'todo-blanco']) $(id).addEventListener('click', vaciar);
+$('sugeridos').addEventListener('click', () => cambiar(() => {
+  const patron = JSON.stringify(sanear(s).patron), muestra = MUESTRAS.map(sanear).find(q => JSON.stringify(q.patron) === patron);
+  s.giros = {};
+  if (muestra) s.vidrios = muestra.vidrios;
+  s.piezas = muestra?.piezas?.length === d.piezas.length ? muestra.piezas : repartir();
+}));
 $('copiar-vidrio').addEventListener('click', () => pintarCon(vidrioDe(piezasElegidas()[0])));
 $('paletas').innerHTML = Object.entries(PALETAS).map(([n, l]) => boton(n, false, `<i>${l.map(g => `<b style="background:${g.color}"></b>`).join('')}</i>${n}`)).join('');
 alElegir('paletas', n => cambiar(() => { s.vidrios = copiar(PALETAS[n]).concat(s.vidrios.slice(DE_PALETA)); }));
@@ -535,7 +569,7 @@ $('espacio').addEventListener('input', () => cambiar(() => { s.espacio = +$('esp
 $('con-color').addEventListener('change', () => { s.conColor = $('con-color').checked; actualizar(); });
 function ponerLimites(limites) {
   s.limites = limites; elegida = 0;
-  if (esGen()) s.piezas = null;
+  if (esGen() && !todoEnBlanco()) s.piezas = null;
   calcular(); actualizar();
 }
 for (const l of Object.keys(V.LIMITES)) $('l-' + l).addEventListener('change', () => {

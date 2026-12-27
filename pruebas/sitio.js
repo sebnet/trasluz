@@ -56,6 +56,19 @@ const ver = (nombre, bien, dato) => { if (!bien) malos++; console.log(bien ? 'bi
   await p.click('#herramienta [data-v=elegir]'); await p.click('#elegir-todas'); await p.click('#tipos [data-v=catedral]');
   ver('todas, a pedido', vidriosDe(await estado()).every(q => q.includes('catedral')));
   await p.click('#deshacer');
+  // Empezar en blanco.
+  await solapa('dibujo'); await p.click('#muestras [data-v="3"]'); const sugerido = await estado();
+  await p.click('#empezar-blanco'); const blanco = e => e.piezas.filter(i => i === -1).length;
+  ver('empezar en blanco', blanco(await estado()) === 23 && await p.isVisible('#p-vidrios'));
+  await p.mouse.click(...medio); await p.click('#tipos [data-v=relieve]'); ver('una pieza elegida, el resto en blanco', blanco(await estado()) === 22);
+  await solapa('compra'); ver('la compra avisa lo que falta', /22 piezas/.test(await p.innerText('#compra-blancas')) && await p.locator('#compra li').count() === 1);
+  await solapa('corte'); const vacia = await bajar('#bajar'); ver('la plantilla sale entera', (vacia.texto.match(/id="pieza-/g) || []).length === 23);
+  await p.reload(); await p.waitForSelector('#muestras button', { state: 'attached' }); ver('sigue igual al volver a entrar', blanco(await estado()) === 22);
+  await solapa('vidrios'); await p.click('#sugeridos'); ver('volver a los colores sugeridos', !cambiadas(sugerido, await estado()).length);
+  await p.mouse.click(...medio); await p.click('#borrar-vidrio'); ver('dejar una en blanco', blanco(await estado()) === 1);
+  await p.click('#soltar'); await p.click('#todo-blanco'); await solapa('dibujo'); await p.click('#familias [data-v=estrellas]'); await p.click('#otro');
+  ver('un diseño inventado sigue en blanco', blanco(await estado()) === (await estado()).piezas.length && (await estado()).piezas.length > 20);
+  await p.click('#muestras [data-v="3"]'); ver('una muestra abre con colores', blanco(await estado()) === 0);
   // Un vidrio por pieza, y un diseño de antes.
   await p.evaluate(() => { const q = JSON.parse(localStorage.getItem('trasluz-1')); q.vidrios = q.piezas.map((_, i) => ({ color: '#' + (0x101010 + i * 4099).toString(16).padStart(6, '0'), tipo: 'catedral', color2: '#ffffff', precio: 0 })); q.piezas = q.piezas.map((_, i) => i); localStorage.setItem('trasluz-guardados', JSON.stringify([q])); });
   await solapa('dibujo'); await p.click('#muestras [data-v="0"]'); await p.click('#guardados [data-abrir="0"]');

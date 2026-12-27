@@ -58,6 +58,7 @@ select{flex:1;background:var(--alto)}
 .colores{margin-top:10px}
 .acciones{margin-top:14px}
 .acciones button{font-size:15px;padding:0 12px}
+#empezar-blanco{margin:10px 0 14px;width:100%}
 #paletas{margin-top:12px}
 .tipos{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:6px;margin-top:12px}
 .tipos span{min-height:39px;display:grid;place-items:center}
