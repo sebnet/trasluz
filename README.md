@@ -4,8 +4,8 @@ Un taller de vitrales en el navegador. Elegís un dibujo, lo pintás con distint
 
 - **Dibujo:** hay muestras, un generador geométrico (Penrose, estrellas árabes y rosetones), y se puede abrir cualquier SVG hecho con líneas. La página encuentra sola las piezas cerradas y marca las líneas que no cierran.
 - **Vidrios:** catedral, martillado, con relieve, agua, con burbujas, opalescente, veteado, con nubes e iridiscente. En los que tienen veta se gira pieza por pieza, y sale como flecha en la plantilla.
-- **Corte:** tamaño final, espacio para la cinta de cobre y aviso de las piezas difíciles.
-- **Compra:** cuánto vidrio de cada uno, con desperdicio, planchas y costo, y los metros de cinta.
+- **Corte:** tamaño final, espacio para el estaño y aviso de las piezas difíciles.
+- **Compra:** cuánto vidrio de cada uno, con desperdicio, planchas y costo, los metros de cinta de cobre y el estaño estimado.
 - **Guardar:** en el navegador, en un archivo o en un enlace que lleva el diseño adentro.
 
 No tiene servidor, ni cuentas, ni inteligencia artificial. Los mismos ajustes dan siempre el mismo diseño.
@@ -19,19 +19,20 @@ Abrí `index.html`. No hay nada que instalar ni compilar.
 | Archivo | Qué hace |
 |---|---|
 | `geometria.js` | Inventa los diseños geométricos y mide si una pieza se puede cortar |
-| `trazos.js` | Lee un SVG, encuentra las piezas, deja el espacio para la cinta y arma la plantilla |
+| `trazos.js` | Lee un SVG, encuentra las piezas, deja el espacio para el estaño y arma la plantilla |
 | `vidrio.js` | Dibuja los vidrios con WebGL. Cada tipo está calculado por código, a escala real |
 | `muestras.js` | Los dibujos de muestra, originales de este proyecto |
 | `app.js`, `index.html`, `estilo.css` | La página |
 
-La plantilla tiene capas de Inkscape: piezas, números, dirección de la veta y, oculta, el dibujo sin el espacio para armar encima.
+La plantilla tiene capas de Inkscape: piezas, números, dirección de la veta y, si se deja espacio para el estaño, el dibujo original oculto para armar encima.
 
 ## Valores de entrada
 
 Son estimaciones y se cambian en la página.
 
 - **Límites de corte:** puntas de 30° o más, nada más angosto que 8 mm, piezas desde 1,5 cm² y curvas hacia adentro de hasta 13 % de su largo.
-- **Espacio para la cinta de cobre:** 1 mm entre piezas.
+- **Espacio para el estaño:** ninguno; se puede dejar hasta 3 mm entre piezas.
+- **Estaño:** 80 g por metro de unión, contando las dos caras. Sale de imaginar un cordón de 4 × 1 mm de cada lado más el espacio relleno, no de una medición.
 - **Desperdicio:** 30 %, en planchas de 30 × 30 cm. La cantidad de planchas sale de la superficie, no de acomodar las piezas.
 
 ## Pruebas
@@ -40,6 +41,6 @@ Necesitan Node y Playwright.
 
 ```
 node pruebas/generador.js 300   # miles de diseños: sin huecos, sin encimarse y cortables
-node pruebas/piezas.js          # lectura de SVG, piezas y espacio para la cinta
+node pruebas/piezas.js          # lectura de SVG, piezas y espacio para el estaño
 node pruebas/sitio.js           # la página entera, como la usa una persona
 ```

@@ -471,7 +471,7 @@ function centroDe(anillos) {
   return { centro: mejor.q, aire: Math.max(mejor.d, 0) };
 }
 
-// ---------- espacio para la cinta de cobre ----------
+// ---------- espacio para el estaño ----------
 // Achica un contorno `d` mm hacia adentro. Se corre cada vértice por la bisectriz y
 // después se sacan los rulos que aparecen donde la pieza es muy angosta.
 function encoger(p, d) {
@@ -561,6 +561,15 @@ function agrandar(h, d) {
   }), 0.015);
 }
 
+// Metros de unión para soldar: entre dos piezas cuenta una sola vez, y el borde de
+// afuera también lleva estaño.
+function uniones(d) {
+  const vuelta = p => p.reduce((s, q, i) => s + dist(q, p[(i + 1) % p.length]), 0);
+  const total = d.piezas.reduce((s, p) => s + p.anillos.reduce((t, a) => t + vuelta(a), 0), 0);
+  const afuera = d.borde.length ? d.borde.reduce((s, cs) => s + vuelta(cs.flatMap(c => aplanar(c).p.slice(0, -1))), 0) : d.contorno || 0;
+  return (total + afuera) / 2 / 1000;
+}
+
 // ---------- tamaño ----------
 function escalar(d, f) {
   const q = a => [a[0] * f, a[1] * f], cs = l => l.map(c => c.map(q));
@@ -590,7 +599,7 @@ function desdeDiseno(dis, contorno) {
   const vecinas = piezas.map(() => new Set());
   for (const l of pega.values()) for (const a of l) for (const b of l) if (a !== b) vecinas[a - 1].add(b);
   piezas.forEach((p, i) => { p.vecinas = [...vecinas[i]]; });
-  return { piezas, unidas: [], abiertas: [], sobras: [], astillas: [], borde: [], total: piezas.reduce((s, p) => s + p.area, 0), caja: { x: 0, y: 0, w: dis.W, h: dis.H } };
+  return { piezas, unidas: [], abiertas: [], sobras: [], astillas: [], borde: [], total: piezas.reduce((s, p) => s + p.area, 0), caja: { x: 0, y: 0, w: dis.W, h: dis.H }, contorno: dis.redondo ? Math.PI * dis.W : 2 * (dis.W + dis.H) };
 }
 
 // Hacia dónde es más larga la pieza, en grados de 0 a 180: ahí va la veta si nadie la gira.
@@ -629,7 +638,7 @@ function svg(dibujo, o) {
   const capa = (id, nombre, lineas, extra) => `  <g inkscape:groupmode="layer" id="${id}" inkscape:label="${nombre}"${extra || ''}>\n${lineas.join('\n')}\n  </g>`;
   return `<?xml version="1.0" encoding="UTF-8"?>
 <svg xmlns="http://www.w3.org/2000/svg" xmlns:inkscape="http://www.inkscape.org/namespaces/inkscape" width="${num(w + 2 * m)}mm" height="${num(h + 2 * m)}mm" viewBox="${num(x - m)} ${num(y - m)} ${num(w + 2 * m)} ${num(h + 2 * m)}">
-${[capa('capa-armado', 'Armado (dibujo sin espacio)', dibujo.piezas.map(p => `    <path d="${camino(p.curvas)}" style="fill:none;stroke:#0000ff;stroke-width:0.2"/>`), ' style="display:none"'),
+${[...(espacio ? [capa('capa-armado', 'Armado (dibujo sin espacio)', dibujo.piezas.map(p => `    <path d="${camino(p.curvas)}" style="fill:none;stroke:#0000ff;stroke-width:0.2"/>`), ' style="display:none"')] : []),
     capa('capa-piezas', 'Piezas', dibujo.piezas.map(p => `    <path id="pieza-${p.numero}" inkscape:label="Pieza ${p.numero}" d="${espacio ? corte(p, espacio).d : camino(p.curvas)}" style="fill:${o.conColor ? o.colorDe(p) : 'none'};fill-opacity:${o.conColor ? 0.45 : 1};fill-rule:evenodd;stroke:#000000;stroke-width:0.2;stroke-linejoin:round"/>`)),
     ...(vetas.length ? [capa('capa-vetas', 'Dirección de la veta', vetas.map(([p, g]) => `    <path d="${flecha(p, g)}" style="fill:none;stroke:#000000;stroke-width:0.25;stroke-linecap:round"/>`))] : []),
     capa('capa-numeros', 'Números', dibujo.piezas.map(p => `    <text x="${num(p.centro[0])}" y="${num(p.centro[1] + cuerpo(p) * 0.35)}" style="font-size:${num(cuerpo(p))}px;font-family:sans-serif;text-anchor:middle;fill:#000000">${p.numero}</text>`))].join('\n')}
@@ -637,5 +646,5 @@ ${[capa('capa-armado', 'Armado (dibujo sin espacio)', dibujo.piezas.map(p => `  
 `;
 }
 
-root.Trazos = { leerSvg, leerCamino, encontrar, enPieza, camino, cuerpo, svg, aplanar, areaDe, corte, flecha, escalar, desdeDiseno, direccion, cercano };
+root.Trazos = { leerSvg, leerCamino, encontrar, enPieza, camino, cuerpo, svg, aplanar, areaDe, corte, flecha, escalar, desdeDiseno, direccion, cercano, uniones };
 })(typeof self !== 'undefined' ? self : this);

@@ -41,13 +41,18 @@ const ver = (nombre, bien, dato) => { if (!bien) malos++; console.log(bien ? 'bi
   const svg = await bajar('#bajar');
   ver('tamaño real en mm', /width="310mm"/.test(svg.texto), svg.texto.slice(100, 300));
   ver('piezas, números y vetas', (svg.texto.match(/id="pieza-/g) || []).length === 23 && (svg.texto.match(/<text/g) || []).length === 23 && /capa-vetas/.test(svg.texto));
+  ver('sin espacio de entrada, con las líneas originales', (await estado()).espacio === 0 && !/capa-armado/.test(svg.texto));
+  await p.evaluate(() => { const e = document.getElementById('espacio'); e.value = 1; e.dispatchEvent(new Event('input', { bubbles: true })); });
+  const conEspacio = await bajar('#bajar');
+  ver('con espacio, capa para armar', /capa-armado/.test(conEspacio.texto) && (await estado()).espacio === 1);
+  await p.click('#deshacer');
   const vuelta = await p.evaluate(t => { const d = Trazos.encontrar(Trazos.leerSvg(t).trazos, 0); return d.piezas.length; }, svg.texto.replace(/<g [^>]*capa-vetas[\s\S]*?<\/g>/, ''));
   ver('la plantilla se vuelve a abrir', vuelta === 23, vuelta);
 
   // Compra.
   await solapa('compra'); await p.locator('#compra input').first().fill('1000');
   ver('costo', /\$/.test(await p.innerText('#total')), await p.innerText('#total'));
-  await p.click('#copiar-lista'); ver('copiar lista', /Cinta de cobre/.test(await p.evaluate(() => navigator.clipboard.readText())));
+  await p.click('#copiar-lista'); ver('copiar lista', /Cinta de cobre[\s\S]*Estaño \(estimado\): \d/.test(await p.evaluate(() => navigator.clipboard.readText())));
 
   // Guardar, enlace y archivo.
   await solapa('dibujo'); await p.fill('#nombre', 'Mi <b>zorro</b>'); await p.click('#guardar');

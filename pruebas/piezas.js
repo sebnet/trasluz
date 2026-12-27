@@ -1,4 +1,4 @@
-// Lectura de SVG, piezas y espacio para la cinta: node pruebas/piezas.js (necesita Playwright)
+// Lectura de SVG, piezas y espacio para el estaño: node pruebas/piezas.js (necesita Playwright)
 const { chromium } = require('playwright');
 const path = require('path');
 global.window = {}; require('../muestras.js');
@@ -67,7 +67,17 @@ const CASOS = [
     return res;
   }, CASOS.filter(c => c[2] >= 23 || c[0].startsWith('círculo')).map(c => c[1]));
   for (const r of espacios) if (r.afuera || r.partidas || r.min < r.e / 2 - 0.02) { malos++; console.log('MAL   espacio', JSON.stringify(r)); }
-  console.log(`espacio para la cinta: ${espacios.length} combinaciones`);
+  console.log(`espacio para el estaño: ${espacios.length} combinaciones`);
+  // Uniones: un cuadrado de 80 mm partido al medio son 4 lados y una división. En el
+  // generador, rehacer los bordes leyendo la plantilla tiene que dar lo mismo.
+  const [mitades, a, b] = await pag.evaluate(t => {
+    const leer = x => Trazos.encontrar(Trazos.leerSvg(x).trazos, 1.5), g = Trazos.desdeDiseno(Vitral.generar({ familia: 'penrose', simetria: 10, semilla: 2, ancho: 30, alto: 30, pieza: 4 }));
+    return [Trazos.uniones(leer(t)), Trazos.uniones(g), Trazos.uniones(leer(Trazos.svg(g, {})))];
+  }, CASOS.find(c => c[0] === 'línea a 1 mm del borde')[1]);
+  if (Math.abs(mitades - 0.4) > 0.001 || Math.abs(a - b) > 0.01) { malos++; console.log('MAL   uniones', mitades, a, b); }
+  // Sin espacio, el corte es la pieza entera y las superficies suman todo el dibujo.
+  const sueltas = await pag.evaluate(svgs => svgs.map(t => { const d = Trazos.encontrar(Trazos.leerSvg(t).trazos, 1.5); return Math.abs(d.piezas.reduce((s, p) => s + Trazos.corte(p, 0).area, 0) - d.total); }), CASOS.map(c => c[1]));
+  if (sueltas.some(x => x > 0.01)) { malos++; console.log('MAL   sin espacio', sueltas); }
   // Las muestras dibujadas se pueden cortar con los límites de entrada.
   for (const c of CASOS.slice(0, 3)) {
     const n = await pag.evaluate(t => Trazos.encontrar(Trazos.leerSvg(t).trazos, 1.5).piezas.filter(p => { const m = Vitral.medir({ p: p.anillos[0] }); return m.roto || Vitral.falta(m, Object.assign({}, Vitral.LIMITES, { hundido: 13.5, angulo: 29.5 })) > 0; }).length, c[1]);

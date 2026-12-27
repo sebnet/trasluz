@@ -69,6 +69,7 @@ select{flex:1;background:var(--alto)}
 .lista .mal b{background:#ff7a6e}
 .lista button{padding:0 10px}
 #guardados{margin:8px 0}
+.compra{margin-top:12px}
 .compra li{display:grid;grid-template-columns:52px 1fr auto;gap:4px 12px;align-items:center;padding:12px 0;border-top:1px solid var(--linea)}
 .compra canvas{width:52px;height:52px;border-radius:6px;display:block}
 .compra small{display:block;color:var(--suave);font-size:14px}
