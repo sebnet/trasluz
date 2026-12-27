@@ -5,7 +5,7 @@ const enClaude = !!window.claude;
 
 const v = (color, tipo, color2) => ({ color, tipo: tipo || 'catedral', color2: color2 || '#ffffff', precio: 0 });
 const PALETAS = {
-  'Catedral': [v('#1f3fa8', 'relieve'), v('#c81e3a'), v('#f0b323', 'martillado'), v('#2f8f6b'), v('#6b2fa0'), v('#8fc6ea', 'agua')],
+  'Clásica': [v('#1f3fa8', 'relieve'), v('#c81e3a'), v('#f0b323', 'martillado'), v('#2f8f6b'), v('#6b2fa0'), v('#8fc6ea', 'agua')],
   'Laguna':   [v('#0e6f8e', 'agua'), v('#46b3b0', 'veteado', '#d9f0e4'), v('#14407a'), v('#f2c879', 'opalescente'), v('#d9f0e4', 'burbujas'), v('#7fb7e0', 'nubes')],
   'Atardecer':[v('#e4572e', 'veteado', '#f6c04c'), v('#f6a03c'), v('#b3204d'), v('#5c1f5e'), v('#ffe0a3', 'opalescente'), v('#f7a7a0', 'nubes')],
   'Libélula': [v('#5f8f2f', 'veteado', '#c9d86a'), v('#b9cf5a'), v('#1f6a5c', 'agua'), v('#d58a2c', 'martillado'), v('#f3efc7', 'opalescente'), v('#7fc3b4', 'iridiscente')],
@@ -13,11 +13,12 @@ const PALETAS = {
   'Panal':    [v('#f0a01e', 'martillado'), v('#ffd257'), v('#c4621a', 'veteado', '#f3a53a'), v('#54301f', 'opalescente'), v('#dcedf0', 'iridiscente'), v('#ffb703')],
 };
 const CLAVE = 'trasluz-1', CLAVE_GUARDADOS = 'trasluz-guardados';
-const MAX_VIDRIOS = 24;
+const MAX_VIDRIOS = 5000; // Puede haber uno por pieza.
+const DE_PALETA = 6;      // Los primeros son los de la paleta y no se borran aunque no se usen.
 const GEN = { familia: 'penrose', ancho: 40, alto: 50, pieza: 4, simetria: 10, semilla: 1, centrado: true, punta: 56, reparto: 'forma' };
 const BASE = {
   nombre: '', patron: null, ancho: null, tolerancia: 1.5, espacio: 0, limites: V.LIMITES,
-  vidrios: PALETAS.Catedral, activo: 0, piezas: null, giros: {}, conColor: true, vista: 'luz', herramienta: 'pintar', solapa: 'dibujo',
+  vidrios: PALETAS['Clásica'], pincel: null, piezas: null, giros: {}, conColor: true, vista: 'luz', herramienta: 'elegir', solapa: 'dibujo',
   desperdicio: 30, plancha: [30, 30], gramos: 80,
 };
 const copiar = x => JSON.parse(JSON.stringify(x));
@@ -26,13 +27,14 @@ const copiar = x => JSON.parse(JSON.stringify(x));
 let s = null, base = null, d = null, claveBase = '', dificiles = [];
 let atras = [], adelante = [], ultima = '';
 // encima: la pieza bajo el puntero. foco: la del teclado. elegida: la que se tocó en Corte.
-let encima = 0, foco = 0, elegida = 0, marcadas = [], luz = [0.4, 0.25], forma = 0;
+let encima = 0, foco = 0, elegida = 0, marcadas = [], elegidas = new Set(), luz = [0.4, 0.25], forma = 0;
 
 const n1 = x => (Math.round(x * 10) / 10).toLocaleString('es-AR');
 const n2 = x => (Math.round(x * 100) / 100).toLocaleString('es-AR');
 const esc = t => String(t).replace(/[&<>"']/g, c => '&#' + c.charCodeAt(0) + ';');
 const vidrioDe = p => s.vidrios[s.piezas[p.numero - 1]] || s.vidrios[0];
 const giroDe = p => s.giros[p.numero] ?? (p.natural = p.natural ?? T.direccion(p));
+const mismoVidrio = (a, b) => a.color === b.color && a.tipo === b.tipo && (!TIPOS[a.tipo].dos || a.color2 === b.color2);
 const conVeta = p => !!TIPOS[vidrioDe(p).tipo].veta;
 const esGen = () => s.patron.tipo === 'gen';
 
@@ -51,6 +53,7 @@ function calcular() {
       if (!base.caja) base = null;
     }
     if (base) base.patron = s.patron;
+    elegidas.clear(); elegida = 0;
     claveBase = clave;
   }
   const f = base && !esGen() && s.ancho ? s.ancho * 10 / base.caja.w : 1;
@@ -104,6 +107,17 @@ function revisarCorte() {
   return res;
 }
 
+// Une los vidrios iguales y saca los que ya no se usan, así la compra los cuenta juntos.
+function ordenarVidrios(q) {
+  const primero = q.vidrios.map(g => q.vidrios.findIndex(x => mismoVidrio(x, g)));
+  primero.forEach((j, i) => { if (!q.vidrios[j].precio) q.vidrios[j].precio = q.vidrios[i].precio; });
+  const piezas = q.piezas.map(i => primero[i]), usados = new Set(piezas);
+  const quedan = q.vidrios.map((_, i) => i).filter(i => i < DE_PALETA || usados.has(i));
+  const nuevo = new Map(quedan.map((viejo, i) => [viejo, i]));
+  q.piezas = piezas.map(i => nuevo.get(i));
+  q.vidrios = quedan.map(i => q.vidrios[i]);
+}
+
 // ---------- cambios y deshacer ----------
 const foto = () => ({ nombre: s.nombre, patron: s.patron, ancho: s.ancho, tolerancia: s.tolerancia, vidrios: copiar(s.vidrios), piezas: s.piezas.slice(), giros: Object.assign({}, s.giros), espacio: s.espacio });
 // `grupo` junta los pasos de un mismo control que se arrastra en un solo deshacer.
@@ -112,13 +126,14 @@ function cambiar(fn, o = {}) {
   ultima = o.grupo || ''; adelante = [];
   fn();
   if (o.dibujo) calcular();
+  ordenarVidrios(s);
   actualizar();
 }
 document.addEventListener('change', () => { ultima = ''; });
 function mover(desde, hacia) {
   if (!desde.length) return;
   hacia.push(foto()); Object.assign(s, desde.pop());
-  s.activo = Math.min(s.activo, s.vidrios.length - 1); ultima = '';
+  ultima = '';
   calcular(); actualizar();
 }
 
@@ -133,8 +148,9 @@ function sanear(q) {
     r.patron = { tipo: 'gen', op: { familia: f, ancho: entre(o.ancho, 15, 80, 40), alto: entre(o.alto, 15, 80, 50), pieza: entre(o.pieza, 2, 10, 4), simetria: sim.includes(o.simetria) ? o.simetria : sim[0], semilla: Math.round(entre(o.semilla, 1, 99999, 1)), centrado: !!o.centrado, punta: entre(o.punta, 46, 64, 56), reparto: ['forma', 'centro', 'caida', 'mezcla'].includes(o.reparto) ? o.reparto : 'forma' } };
   } else if (typeof q.patron.svg === 'string') r.patron = { tipo: 'svg', svg: q.patron.svg };
   else return null;
+  const vidrio = g => g && esColor(g.color) ? { color: g.color, color2: esColor(g.color2) ? g.color2 : '#ffffff', tipo: Object.hasOwn(TIPOS, g.tipo) ? g.tipo : 'catedral', precio: entre(g.precio, 0, 1e9, 0) } : null;
   if (Array.isArray(q.vidrios)) {
-    const l = q.vidrios.slice(0, MAX_VIDRIOS).filter(g => g && esColor(g.color)).map(g => ({ color: g.color, color2: esColor(g.color2) ? g.color2 : '#ffffff', tipo: Object.hasOwn(TIPOS, g.tipo) ? g.tipo : 'catedral', precio: entre(g.precio, 0, 1e9, 0) }));
+    const l = q.vidrios.slice(0, MAX_VIDRIOS).map(vidrio).filter(Boolean);
     if (l.length) r.vidrios = l;
   }
   if (Array.isArray(q.piezas) && q.piezas.every(i => Number.isInteger(i) && i >= 0 && i < r.vidrios.length)) r.piezas = q.piezas.slice(0, 5000);
@@ -144,12 +160,11 @@ function sanear(q) {
   // Antes de que existieran los gramos, el espacio venía en 1 mm sin que nadie lo eligiera.
   if (q.gramos === undefined && r.espacio === 1) r.espacio = 0;
   const l = q.limites || {}; r.limites = { angulo: entre(l.angulo, 15, 60, 30), ancho: entre(l.ancho, 3, 30, 8), area: entre(l.area, 0.5, 10, 1.5), hundido: entre(l.hundido, 7, 40, 13) };
-  r.activo = Math.round(entre(q.activo, 0, r.vidrios.length - 1, 0)); r.conColor = q.conColor !== false;
+  r.pincel = vidrio(q.pincel) || copiar(r.vidrios[0]); r.conColor = q.conColor !== false;
   r.desperdicio = entre(q.desperdicio, 0, 100, 30);
   r.gramos = entre(q.gramos, 10, 400, 80);
   if (Array.isArray(q.plancha)) r.plancha = [entre(q.plancha[0], 5, 200, 30), entre(q.plancha[1], 5, 200, 30)];
   if (['luz', 'frente', 'plantilla'].includes(q.vista)) r.vista = q.vista;
-  if (q.herramienta === 'girar') r.herramienta = 'girar';
   if (['dibujo', 'vidrios', 'corte', 'compra'].includes(q.solapa)) r.solapa = q.solapa;
   return r;
 }
@@ -165,7 +180,7 @@ function abrir(q) {
     if (l.trazos.reduce((n, t) => n + t.length, 0) > 4000) return 'Ese dibujo tiene demasiadas líneas para esta página.';
   }
   if (s) { atras.push(foto()); adelante = []; ultima = ''; r.vista = s.vista === 'frente' ? 'frente' : 'luz'; r.solapa = s.solapa; }
-  s = r; foco = encima = elegida = 0; calcular();
+  s = r; foco = encima = elegida = 0; elegidas.clear(); calcular(); ordenarVidrios(s);
   return '';
 }
 
@@ -188,12 +203,18 @@ function dibujar() {
   if (!d.piezas.length) return marcas(c);
   if (s.vista === 'plantilla') plantilla(c); else vitral(c, w, h);
   c.setTransform(k, 0, 0, k, x, y);
-  if (s.vista !== 'plantilla' && s.herramienta === 'girar') {
+  const viendoVidrios = s.solapa === 'vidrios';
+  if (viendoVidrios) for (const n of elegidas) {
+    const { ruta } = d.piezas[n - 1];
+    c.strokeStyle = '#14060c'; c.lineWidth = 6 * dpr / k; c.stroke(ruta);
+    c.strokeStyle = s.vista === 'plantilla' ? '#c81e3a' : '#fff'; c.lineWidth = 3 * dpr / k; c.stroke(ruta);
+  }
+  if (viendoVidrios && s.vista !== 'plantilla') {
     c.lineCap = 'round';
-    for (const p of d.piezas) if (conVeta(p)) { const f = new Path2D(T.flecha(p, giroDe(p))); c.strokeStyle = 'rgba(20,6,12,.8)'; c.lineWidth = 4.5 * dpr / k; c.stroke(f); c.strokeStyle = '#fff'; c.lineWidth = 1.8 * dpr / k; c.stroke(f); }
+    for (const p of piezasElegidas()) if (conVeta(p)) { const f = new Path2D(T.flecha(p, giroDe(p))); c.strokeStyle = 'rgba(20,6,12,.8)'; c.lineWidth = 4.5 * dpr / k; c.stroke(f); c.strokeStyle = '#fff'; c.lineWidth = 1.8 * dpr / k; c.stroke(f); }
   }
   const m = d.piezas[(encima || foco || elegida) - 1];
-  if (m) { c.strokeStyle = s.vista === 'plantilla' ? '#c81e3a' : '#fff'; c.lineWidth = 2.5 * dpr / k; c.stroke(m.ruta); }
+  if (m) { c.strokeStyle = s.vista === 'plantilla' ? '#c81e3a' : '#fff'; c.lineWidth = (viendoVidrios ? 1.5 : 2.5) * dpr / k; c.stroke(m.ruta); }
   if (s.solapa === 'corte') numeros(c, m);
   marcas(c);
 }
@@ -284,7 +305,10 @@ function marcas(c) {
 
 // ---------- muestras de vidrio en los botones ----------
 function pintarMuestras(lista, lienzos) {
-  if (!lista.length) return;
+  // De a pocas, porque una placa de video no acepta una hoja de cualquier ancho.
+  for (let i = 0; i < lista.length; i += 24) pintarHoja(lista.slice(i, i + 24), lienzos.slice(i, i + 24));
+}
+function pintarHoja(lista, lienzos) {
   const L = 34, n = lista.length, px = 96, k = px / L;
   const hoja = muestrario.pintar({
     w: px * n, h: px, k, x: 0, y: 0, caja: { x: 0, y: 0, w: L * n, h: L }, luz: [0.5, -0.4], grosor: 0.5, modo: 0, forma: 'm' + n,
@@ -348,19 +372,41 @@ function solapaDibujo(redondo) {
   mostrarGuardados();
 }
 
+const piezasElegidas = () => [...elegidas].map(n => d.piezas[n - 1]);
+// Las que tienen el mismo vidrio que alguna de las elegidas.
+function iguales() {
+  const usados = new Set([...elegidas].map(n => s.piezas[n - 1]));
+  return d.piezas.filter(p => usados.has(s.piezas[p.numero - 1])).map(p => p.numero);
+}
+
 function solapaVidrios() {
-  const c = cuentas().vidrios;
-  $('vidrios').innerHTML = s.vidrios.map((g, i) => boton(i, i === s.activo, `<canvas></canvas><span>${Math.round(c[i].neto)}</span>`, `aria-label="${nombreVidrio(i)}, ${Math.round(c[i].neto)} cm²"`)).join('');
-  pintarMuestras(s.vidrios, [...$('vidrios').querySelectorAll('canvas')]);
-  $('agregar').disabled = s.vidrios.length >= MAX_VIDRIOS;
-  const g = s.vidrios[s.activo], tipos = Object.entries(TIPOS);
-  $('color').value = g.color; $('color2').value = g.color2; $('fila-color2').hidden = !TIPOS[g.tipo].dos;
-  $('tipos').innerHTML = tipos.map(([k, q]) => boton(k, k === g.tipo, `<canvas></canvas><span>${q.nombre}</span>`)).join('');
-  pintarMuestras(tipos.map(([k]) => Object.assign({}, g, { tipo: k })), [...$('tipos').querySelectorAll('canvas')]);
-  $('tipo-detalle').textContent = TIPOS[g.tipo].detalle + '.';
+  const pintando = s.herramienta === 'pintar', n = elegidas.size, piezas = piezasElegidas();
+  const actuales = pintando ? [s.pincel] : piezas.map(vidrioDe), g = actuales[0];
+  const c = cuentas().vidrios, tipos = Object.entries(TIPOS);
   marcar('herramienta', s.herramienta);
-  const hay = d.piezas.some(conVeta);
-  $('ayuda-veta').textContent = s.herramienta !== 'girar' ? 'La veta de cada pieza sale como una flecha en la plantilla.' : hay ? 'Arrastrá sobre una pieza en la dirección que querés para la veta.' : 'Ninguna pieza tiene un vidrio con veta. Los que tienen son Agua, Veteado y Con nubes.';
+  $('ayuda-herramienta').textContent = pintando ? 'Armá el pincel y tocá las piezas que querés pintar. Si arrastrás, pintás varias.' : 'Tocá una pieza para cambiarle el vidrio. Para elegir varias, arrastrá sobre ellas o tocá con Shift.';
+
+  $('editar').hidden = !g;
+  if (g) {
+    const distintos = actuales.some(x => !mismoVidrio(x, g));
+    $('editar-n').textContent = pintando ? 'Pincel' : n === 1 ? `Pieza ${piezas[0].numero}` : `${n} piezas elegidas`;
+    $('editar-detalle').textContent = pintando ? 'Cambiarlo no toca lo que ya pintaste.' : distintos ? 'Tienen vidrios distintos. Lo que cambies se cambia en todas las elegidas.' : n === 1 ? 'Lo que cambies acá cambia solo esta pieza.' : 'Lo que cambies acá cambia solo las elegidas.';
+    $('color').value = g.color; $('color2').value = g.color2; $('fila-color2').hidden = !actuales.some(x => TIPOS[x.tipo].dos);
+    $('tipos').innerHTML = tipos.map(([k, q]) => boton(k, actuales.every(x => x.tipo === k), `<canvas></canvas><span>${q.nombre}</span>`)).join('');
+    pintarMuestras(tipos.map(([k]) => Object.assign({}, g, { tipo: k })), [...$('tipos').querySelectorAll('canvas')]);
+    $('tipo-detalle').textContent = actuales.every(x => x.tipo === g.tipo) ? TIPOS[g.tipo].detalle + '.' : '';
+    const veteada = piezas.find(conVeta);
+    $('fila-veta').hidden = pintando || !veteada;
+    if (veteada) { const giro = Math.round(giroDe(veteada)); poner('veta', (giro % 180 + 180) % 180); $('veta-o').textContent = $('veta').value + '°'; }
+  }
+  $('acciones').hidden = pintando;
+  const otras = n ? iguales().length : 0;
+  $('elegir-iguales').hidden = otras <= n; $('elegir-iguales').textContent = `Elegir las ${otras} iguales`;
+  $('copiar-vidrio').hidden = !n; $('soltar').hidden = !n; $('elegir-todas').hidden = n === d.piezas.length;
+
+  $('ayuda-vidrios').textContent = (pintando ? 'Tocá uno para usarlo de pincel.' : n ? `Tocá uno para ponérselo a ${n === 1 ? 'la pieza elegida' : 'las piezas elegidas'}.` : 'Tocá uno para pintar con él.') + ' El número es cuánto lleva en cm².';
+  $('vidrios').innerHTML = s.vidrios.map((q, i) => boton(i, !!g && actuales.every(x => mismoVidrio(x, q)), `<canvas></canvas><span>${Math.round(c[i].neto)}</span>`, `aria-label="${nombreVidrio(i)}, ${Math.round(c[i].neto)} cm²"`)).join('');
+  pintarMuestras(s.vidrios, [...$('vidrios').querySelectorAll('canvas')]);
   $('fila-reparto').hidden = !esGen(); if (esGen()) $('reparto').value = s.patron.op.reparto;
 }
 
@@ -406,7 +452,8 @@ function solapaCompra() {
     $('compra').querySelectorAll('canvas').forEach(z => { z.style.objectFit = 'cover'; });
   }
   for (const i of usados) { const q = c.vidrios[i]; $('compra-' + i).textContent = `${q.piezas} ${q.piezas === 1 ? 'pieza' : 'piezas'}, ${Math.round(q.bruto)} cm² con desperdicio. ${q.planchas} ${q.planchas === 1 ? 'plancha' : 'planchas'}${s.vidrios[i].precio ? ', $ ' + n2(q.planchas * s.vidrios[i].precio) : ''}.`; }
-  $('total').innerHTML = `${c.costo ? `Vidrio: $ ${n2(c.costo)}` : 'Poné los precios para ver el costo'}<small>Cinta de cobre: unos ${n1(c.cinta)} m, con 10 % de más.</small><small>Estaño: unos ${redondear(c.estanio)} g, estimado, para ${n1(T.uniones(d))} m de unión.</small>`;
+  const faltan = usados.filter(i => !s.vidrios[i].precio).length;
+  $('total').innerHTML = `${c.costo ? `Vidrio: $ ${n2(c.costo)}` : 'Poné los precios para ver el costo'}${c.costo && faltan ? `<small>${faltan === 1 ? 'Falta el precio de un vidrio' : `Faltan los precios de ${faltan} vidrios`}.</small>` : ''}<small>Cinta de cobre: unos ${n1(c.cinta)} m, con 10 % de más.</small><small>Estaño: unos ${redondear(c.estanio)} g, estimado, para ${n1(T.uniones(d))} m de unión.</small>`;
 }
 const redondear = g => (Math.round(g / 10) * 10).toLocaleString('es-AR');
 function textoCompra() {
@@ -420,7 +467,10 @@ const decir = t => { $('aviso').textContent = t; };
 
 // ---------- controles ----------
 alElegir('vista', q => { s.vista = q; actualizar(); });
-alElegir('solapas', q => { s.solapa = q; elegida = 0; decir(''); actualizar(); });
+alElegir('solapas', q => {
+  // La pieza que se tocó en Corte sigue elegida al pasar a Vidrios.
+  if (q === 'vidrios' && elegida) { s.herramienta = 'elegir'; elegidas = new Set([elegida]); }
+  s.solapa = q; elegida = 0; decir(''); actualizar(); });
 $('deshacer').addEventListener('click', () => mover(atras, adelante));
 $('rehacer').addEventListener('click', () => mover(adelante, atras));
 document.addEventListener('keydown', ev => {
@@ -445,13 +495,37 @@ $('semilla').addEventListener('change', () => semilla(+$('semilla').value));
 $('reparto').addEventListener('change', () => gen({ reparto: $('reparto').value }));
 $('tolerancia').addEventListener('input', () => cambiar(() => { s.tolerancia = +$('tolerancia').value; }, { dibujo: true, grupo: 'tol' }));
 
-alElegir('vidrios', i => { s.activo = +i; s.herramienta = 'pintar'; actualizar(); });
-alElegir('herramienta', q => { s.herramienta = q; actualizar(); });
-alElegir('tipos', t => cambiar(() => { s.vidrios[s.activo].tipo = t; }));
-for (const k of ['color', 'color2']) $(k).addEventListener('input', () => cambiar(() => { s.vidrios[s.activo][k] = $(k).value; }, { grupo: k + s.activo }));
-$('agregar').addEventListener('click', () => cambiar(() => { s.vidrios.push(Object.assign({}, s.vidrios[s.activo])); s.activo = s.vidrios.length - 1; }));
+// Todo lo que se cambia en el panel va a las piezas elegidas o al pincel, nunca al resto del dibujo.
+function cambiarVidrio(cambio, grupo) {
+  if (s.herramienta === 'pintar') { Object.assign(s.pincel, cambio); actualizar(); return; }
+  if (!elegidas.size) return;
+  cambiar(() => {
+    const nuevos = new Map();
+    for (const n of elegidas) {
+      const i = s.piezas[n - 1];
+      if (!nuevos.has(i)) {
+        const g = Object.assign({}, s.vidrios[i], cambio);
+        // Otro tipo de vidrio tiene otro precio.
+        if (g.tipo !== s.vidrios[i].tipo && !('precio' in cambio)) g.precio = 0;
+        nuevos.set(i, s.vidrios.push(g) - 1);
+      }
+      s.piezas[n - 1] = nuevos.get(i);
+    }
+  }, { grupo: grupo && grupo + [...elegidas].join() });
+}
+function pintarCon(g) { s.pincel = copiar(g); s.herramienta = 'pintar'; elegidas.clear(); actualizar(); }
+alElegir('vidrios', i => { if (elegidas.size) cambiarVidrio(copiar(s.vidrios[i])); else pintarCon(s.vidrios[i]); });
+alElegir('herramienta', q => { s.herramienta = q; elegidas.clear(); actualizar(); });
+alElegir('tipos', t => cambiarVidrio({ tipo: t }));
+for (const k of ['color', 'color2']) $(k).addEventListener('input', () => cambiarVidrio({ [k]: $(k).value }, k));
+$('veta').addEventListener('input', () => cambiar(() => { for (const n of elegidas) s.giros[n] = +$('veta').value; }, { grupo: 'veta' + [...elegidas].join() }));
+const elegir = numeros => { elegidas = new Set(numeros); actualizar(); };
+$('elegir-iguales').addEventListener('click', () => elegir(iguales()));
+$('elegir-todas').addEventListener('click', () => elegir(d.piezas.map(p => p.numero)));
+$('soltar').addEventListener('click', () => elegir([]));
+$('copiar-vidrio').addEventListener('click', () => pintarCon(vidrioDe(piezasElegidas()[0])));
 $('paletas').innerHTML = Object.entries(PALETAS).map(([n, l]) => boton(n, false, `<i>${l.map(g => `<b style="background:${g.color}"></b>`).join('')}</i>${n}`)).join('');
-alElegir('paletas', n => cambiar(() => { s.vidrios = copiar(PALETAS[n]).concat(s.vidrios.slice(6)); s.activo = Math.min(s.activo, s.vidrios.length - 1); }));
+alElegir('paletas', n => cambiar(() => { s.vidrios = copiar(PALETAS[n]).concat(s.vidrios.slice(DE_PALETA)); }));
 
 $('ancho').addEventListener('change', () => {
   const q = entre($('ancho').value, 3, 200, d.caja.w / 10); $('ancho').blur();
@@ -497,10 +571,20 @@ function puntoDe(ev) {
 function apuntar(ev) {
   const q = puntoDe(ev), p = d.piezas.find(x => T.enPieza(x, q)) || null;
   encima = p ? p.numero : 0;
-  if (!gesto || s.herramienta === 'pintar') luz = [(q[0] - d.caja.x) / d.caja.w, (q[1] - d.caja.y) / d.caja.h];
+  luz = [(q[0] - d.caja.x) / d.caja.w, (q[1] - d.caja.y) / d.caja.h];
   return [p, q];
 }
-const pintarPieza = p => { if (p) s.piezas[p.numero - 1] = s.activo; };
+// Pinta sin tocar los otros vidrios: usa uno igual al pincel, o agrega uno.
+function pintarPieza(p) {
+  if (!p) return;
+  const i = s.vidrios.findIndex(g => mismoVidrio(g, s.pincel));
+  s.piezas[p.numero - 1] = i >= 0 ? i : s.vidrios.push(copiar(s.pincel)) - 1;
+}
+function elegirPieza(p, sumar) {
+  const n = p ? p.numero : 0, ya = elegidas.has(n);
+  if (!sumar) { const sola = ya && elegidas.size === 1; elegidas.clear(); if (n && !sola) elegidas.add(n); }
+  else if (ya) elegidas.delete(n); else if (n) elegidas.add(n);
+}
 lienzo.addEventListener('pointerdown', ev => {
   if (ev.button || !marco || !d.piezas.length) return;
   lienzo.setPointerCapture(ev.pointerId); foco = 0;
@@ -512,18 +596,18 @@ lienzo.addEventListener('pointerdown', ev => {
     resaltarFila(!matchMedia('(max-width:860px)').matches); redibujar();
     return;
   }
-  const [p, q] = apuntar(ev); gesto = { antes: foto(), p, q };
-  if (s.herramienta === 'pintar') pintarPieza(p);
+  // Se pinta solo con el pincel a la vista. En las otras solapas, tocar elige la pieza y muestra su vidrio.
+  if (s.solapa !== 'vidrios') { s.solapa = 'vidrios'; s.herramienta = 'elegir'; elegidas.clear(); }
+  const [p] = apuntar(ev); gesto = { antes: foto(), p, varias: false };
+  if (s.herramienta === 'pintar') pintarPieza(p); else elegirPieza(p, ev.shiftKey || ev.ctrlKey || ev.metaKey);
   redibujar();
 });
 lienzo.addEventListener('pointermove', ev => {
   if (!marco) return;
-  const [p, q] = apuntar(ev);
+  const [p] = apuntar(ev);
   if (gesto && s.herramienta === 'pintar') pintarPieza(p);
-  if (gesto && s.herramienta === 'girar' && gesto.p) {
-    encima = gesto.p.numero;
-    const dx = q[0] - gesto.q[0], dy = q[1] - gesto.q[1];
-    if (Math.hypot(dx, dy) * marco.k > 8 * marco.dpr) s.giros[gesto.p.numero] = (Math.round(Math.atan2(dy, dx) * 180 / Math.PI) + 180) % 180;
+  if (gesto && s.herramienta === 'elegir' && p && (gesto.varias || p !== gesto.p)) {
+    gesto.varias = true; elegidas.add(p.numero); if (gesto.p) elegidas.add(gesto.p.numero);
   }
   if (s.solapa === 'corte') resaltarFila();
   redibujar();
@@ -533,7 +617,7 @@ function soltar(ev) {
   const a = gesto.antes; gesto = null;
   if (JSON.stringify([a.piezas, a.giros]) !== JSON.stringify([s.piezas, s.giros])) { atras.push(a); if (atras.length > 100) atras.shift(); adelante = []; ultima = ''; }
   if (ev.pointerType !== 'mouse') encima = 0;
-  actualizar();
+  ordenarVidrios(s); actualizar();
 }
 lienzo.addEventListener('pointerup', soltar);
 lienzo.addEventListener('pointercancel', soltar);
@@ -544,7 +628,9 @@ lienzo.addEventListener('keydown', ev => {
   if (/^Arrow(Right|Down)$/.test(ev.key)) foco = foco % n + 1;
   else if (/^Arrow(Left|Up)$/.test(ev.key)) foco = foco > 1 ? foco - 1 : n;
   else if (/^(Enter| )$/.test(ev.key) && p && s.solapa === 'corte') { elegida = elegida === foco ? 0 : foco; resaltarFila(true); }
-  else if (/^(Enter| )$/.test(ev.key) && p) cambiar(() => pintarPieza(p));
+  else if (/^(Enter| )$/.test(ev.key) && p && s.solapa === 'vidrios' && s.herramienta === 'pintar') cambiar(() => pintarPieza(p));
+  else if (/^(Enter| )$/.test(ev.key) && p) { if (s.solapa !== 'vidrios') { s.solapa = 'vidrios'; s.herramienta = 'elegir'; elegidas.clear(); } elegirPieza(p, ev.shiftKey); actualizar(); }
+  else if (ev.key === 'Escape' && elegidas.size) elegir([]);
   else if (/^[[\]]$/.test(ev.key) && p) cambiar(() => { s.giros[foco] = (giroDe(p) + (ev.key === ']' ? 15 : 165)) % 180; }, { grupo: 'giro' + foco });
   else return;
   ev.preventDefault(); redibujar();
@@ -576,7 +662,7 @@ async function cargar(f) {
   const texto = await f.text();
   let q = null;
   if (/\.json$/i.test(f.name)) { try { q = JSON.parse(texto); } catch (_) { q = null; } }
-  else q = { nombre: f.name.replace(/\.svg$/i, ''), patron: { tipo: 'svg', svg: texto }, vidrios: s.vidrios, espacio: s.espacio, limites: s.limites, desperdicio: s.desperdicio, plancha: s.plancha, gramos: s.gramos };
+  else q = { nombre: f.name.replace(/\.svg$/i, ''), patron: { tipo: 'svg', svg: texto }, vidrios: s.vidrios.slice(0, DE_PALETA), espacio: s.espacio, limites: s.limites, desperdicio: s.desperdicio, plancha: s.plancha, gramos: s.gramos };
   decir(abrir(q)); actualizar();
 }
 $('archivo').addEventListener('change', () => { cargar($('archivo').files[0]); $('archivo').value = ''; });
@@ -634,7 +720,7 @@ async function delEnlace() {
 
 // ---------- arranque ----------
 function miniatura(q, w, h) {
-  const l = q.vidrios || PALETAS.Catedral, r = sanear(q), dib = r.patron.tipo === 'gen' ? T.desdeDiseno(V.generar(r.patron.op)) : T.encontrar(T.leerSvg(r.patron.svg).trazos, 1.5);
+  const l = q.vidrios || PALETAS['Clásica'], r = sanear(q), dib = r.patron.tipo === 'gen' ? T.desdeDiseno(V.generar(r.patron.op)) : T.encontrar(T.leerSvg(r.patron.svg).trazos, 1.5);
   const antes = [s, d, base]; s = r; d = dib; base = dib; base.pieza = r.patron.op?.pieza;
   const piezas = r.piezas && r.piezas.length === dib.piezas.length ? r.piezas : repartir();
   [s, d, base] = antes;
@@ -650,7 +736,7 @@ async function arrancar(previo) {
   if (!q) { try { q = JSON.parse(localStorage.getItem(CLAVE)); } catch (_) { q = null; } }
   if (!q && window.migrar) q = window.migrar();
   if (!q || abrir(q)) abrir(copiar(MUESTRAS[0]));
-  s.vista = sanear(q)?.vista || 'luz'; s.solapa = sanear(q)?.solapa || 'dibujo'; s.herramienta = sanear(q)?.herramienta || 'pintar';
+  s.vista = sanear(q)?.vista || 'luz'; s.solapa = sanear(q)?.solapa || 'dibujo';
   actualizar();
 }
 addEventListener('hashchange', async () => { const q = await delEnlace(); if (q) { decir(abrir(q)); actualizar(); } });

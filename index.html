@@ -20,7 +20,7 @@
       </div>
     </header>
     <div class="escena" id="escena">
-      <canvas id="lienzo" tabindex="0" role="application" aria-label="Vitral. Con las flechas elegís una pieza, con Enter la pintás y con los corchetes girás la veta."></canvas>
+      <canvas id="lienzo" tabindex="0" role="application" aria-label="Vitral. Con las flechas elegís una pieza, con Enter la marcás o la pintás y con los corchetes girás la veta."></canvas>
     </div>
     <div class="pie">
       <p id="resumen" aria-live="polite"></p>
@@ -74,24 +74,26 @@
 
     <div id="p-vidrios" role="tabpanel">
       <section>
-        <h2>Vidrios</h2>
-        <p class="nota">Elegí uno y tocá las piezas. Si arrastrás, pintás varias. El número es cuánto lleva en cm².</p>
-        <div class="vidrios" id="vidrios" role="group" aria-label="Vidrios"></div>
-        <button type="button" id="agregar">Agregar un vidrio</button>
+        <div class="opciones" id="herramienta" role="group" aria-label="Al tocar una pieza"><button type="button" data-v="elegir">Elegir piezas</button><button type="button" data-v="pintar">Pintar</button></div>
+        <p class="nota" id="ayuda-herramienta"></p>
       </section>
-      <section>
-        <h2 id="editar-n">Este vidrio</h2>
+      <section id="editar">
+        <h2 id="editar-n"></h2>
+        <p class="nota" id="editar-detalle"></p>
         <div class="fila colores"><label class="elegido"><input type="color" id="color"> Color</label><label class="elegido" id="fila-color2"><input type="color" id="color2"> Segundo color</label></div>
         <div class="tipos" id="tipos" role="group" aria-label="Tipo de vidrio"></div>
         <p class="nota" id="tipo-detalle"></p>
+        <label class="barra" id="fila-veta"><span>Dirección de la veta</span><output id="veta-o"></output><input id="veta" type="range" min="0" max="179" step="1"></label>
+      </section>
+      <div class="fila acciones" id="acciones"><button type="button" id="elegir-iguales"></button><button type="button" id="copiar-vidrio">Pintar otras con este vidrio</button><button type="button" id="elegir-todas">Elegir todas</button><button type="button" id="soltar">Soltar</button></div>
+      <section>
+        <h2>Vidrios del dibujo</h2>
+        <p class="nota" id="ayuda-vidrios"></p>
+        <div class="vidrios" id="vidrios" role="group" aria-label="Vidrios del dibujo"></div>
       </section>
       <section>
-        <h2>Al tocar una pieza</h2>
-        <div class="opciones" id="herramienta" role="group" aria-label="Al tocar una pieza"><button type="button" data-v="pintar">Pintarla</button><button type="button" data-v="girar">Girar la veta</button></div>
-        <p class="nota" id="ayuda-veta"></p>
-      </section>
-      <section>
-        <h2>Paletas</h2>
+        <h2>Cambiar todo el dibujo</h2>
+        <p class="nota">Una paleta cambia muchas piezas de una vez. Con Deshacer volvés atrás.</p>
         <div class="paletas" id="paletas" role="group" aria-label="Paletas"></div>
         <label class="campo" id="fila-reparto">Repartir <select id="reparto"><option value="forma">según la forma</option><option value="centro">del centro hacia afuera</option><option value="caida">de arriba hacia abajo</option><option value="mezcla">mezclados</option></select></label>
       </section>

@@ -24,17 +24,47 @@ const ver = (nombre, bien, dato) => { if (!bien) malos++; console.log(bien ? 'bi
   for (let i = 0; i < 6; i++) { await p.click(`#muestras [data-v="${i}"]`); const e = await estado(); ver('muestra ' + e.nombre, e.piezas.length > 20, e.piezas.length); }
   await p.click('#muestras [data-v="3"]');
 
-  // Pintar, deshacer y girar la veta.
-  await solapa('vidrios'); await p.click('#vidrios [data-v="6"]');
+  // Cambiar una pieza cambia solo esa.
+  const vidriosDe = e => e.piezas.map(i => { const { color, color2, tipo } = e.vidrios[i]; return [color, tipo, tipo === 'veteado' ? color2 : ''].join(); });
+  const cambiadas = (a, b) => { const x = vidriosDe(a), y = vidriosDe(b); return x.flatMap((q, i) => q === y[i] ? [] : [i + 1]); };
   const c = await p.locator('#lienzo').boundingBox(), medio = [c.x + c.width / 2, c.y + c.height * 0.45];
-  const antes = (await estado()).piezas.join();
-  await p.mouse.click(...medio); const pintado = (await estado()).piezas.join();
-  ver('pintar una pieza', antes !== pintado);
-  await p.click('#deshacer'); ver('deshacer', (await estado()).piezas.join() === antes);
-  await p.click('#rehacer'); ver('rehacer', (await estado()).piezas.join() === pintado);
-  await p.click('#deshacer'); await p.click('#herramienta [data-v=girar]');
-  await p.mouse.move(...medio); await p.mouse.down(); await p.mouse.move(medio[0] + 60, medio[1] + 60, { steps: 5 }); await p.mouse.up();
-  ver('girar la veta', Object.values((await estado()).giros).join() === '45', JSON.stringify((await estado()).giros));
+  let antes = await estado();
+  await p.mouse.click(...medio);
+  const pieza = +(await p.innerText('#editar-n')).replace('Pieza ', '');
+  ver('tocar desde Dibujo elige y no pinta', pieza > 0 && await p.isVisible('#p-vidrios') && !cambiadas(antes, await estado()).length);
+  await p.click('#tipos [data-v=relieve]'); ver('el tipo cambia solo esa pieza', cambiadas(antes, await estado()).join() === String(pieza), cambiadas(antes, await estado()));
+  await p.evaluate(() => { const e = document.getElementById('color'); for (const q of ['#123456', '#123457']) { e.value = q; e.dispatchEvent(new Event('input', { bubbles: true })); } e.dispatchEvent(new Event('change', { bubbles: true })); });
+  const pintado = await estado(); ver('el color también', cambiadas(antes, pintado).join() === String(pieza) && vidriosDe(pintado)[pieza - 1] === '#123457,relieve,');
+  await p.click('#deshacer'); await p.click('#deshacer'); ver('deshacer', !cambiadas(antes, await estado()).length);
+  await p.click('#rehacer'); await p.click('#rehacer'); ver('rehacer', !cambiadas(pintado, await estado()).length);
+  // Sin nada elegido no hay qué cambiar.
+  await p.click('#soltar'); ver('sin elegir, no se puede cambiar', !(await p.isVisible('#tipos')));
+  await p.mouse.click(...medio); await p.keyboard.down('Shift'); await p.mouse.click(medio[0], medio[1] + c.height * 0.25); await p.keyboard.up('Shift');
+  ver('con Shift se suma una', (await p.innerText('#editar-n')) === '2 piezas elegidas', await p.innerText('#editar-n'));
+  await p.click('#soltar');
+  // Varias arrastrando, y las iguales aparte.
+  antes = await estado();
+  await p.mouse.move(...medio); await p.mouse.down(); await p.mouse.move(medio[0], medio[1] + c.height * 0.3, { steps: 12 }); await p.mouse.up();
+  const varias = parseInt(await p.innerText('#editar-n')); await p.click('#tipos [data-v=agua]');
+  ver('arrastrando se eligen varias', varias > 1 && cambiadas(antes, await estado()).length === varias, varias);
+  await p.evaluate(() => { const e = document.getElementById('veta'); e.value = 45; e.dispatchEvent(new Event('input', { bubbles: true })); });
+  ver('dirección de la veta', Object.values((await estado()).giros).filter(g => g === 45).length === varias);
+  // El pincel no cambia lo ya pintado.
+  await p.click('#herramienta [data-v=pintar]'); antes = await estado(); await p.click('#tipos [data-v=nubes]'); await p.fill('#color', '#00ff00');
+  ver('cambiar el pincel no toca el dibujo', !cambiadas(antes, await estado()).length);
+  await p.mouse.click(...medio); ver('pintar una pieza', cambiadas(antes, await estado()).join() === String(pieza));
+  await p.click('#herramienta [data-v=elegir]'); await p.click('#elegir-todas'); await p.click('#tipos [data-v=catedral]');
+  ver('todas, a pedido', vidriosDe(await estado()).every(q => q.includes('catedral')));
+  await p.click('#deshacer');
+  // Un vidrio por pieza, y un diseño de antes.
+  await p.evaluate(() => { const q = JSON.parse(localStorage.getItem('trasluz-1')); q.vidrios = q.piezas.map((_, i) => ({ color: '#' + (0x101010 + i * 4099).toString(16).padStart(6, '0'), tipo: 'catedral', color2: '#ffffff', precio: 0 })); q.piezas = q.piezas.map((_, i) => i); localStorage.setItem('trasluz-guardados', JSON.stringify([q])); });
+  await solapa('dibujo'); await p.click('#muestras [data-v="0"]'); await p.click('#guardados [data-abrir="0"]');
+  ver('un vidrio distinto por pieza', new Set((await estado()).piezas).size === 23);
+  await p.evaluate(() => localStorage.removeItem('trasluz-guardados')); await p.click('#muestras [data-v="3"]');
+  await p.evaluate(() => { const q = JSON.parse(localStorage.getItem('trasluz-1')); delete q.pincel; q.herramienta = 'pintar'; q.activo = 2; q.vidrios.push(Object.assign({}, q.vidrios[0])); q.piezas[4] = q.vidrios.length - 1; localStorage.setItem('viejo', JSON.stringify(q)); });
+  const viejo = await p.evaluate(() => JSON.parse(localStorage.getItem('viejo')));
+  await p.setInputFiles('#archivo', { name: 'viejo.json', mimeType: 'application/json', buffer: Buffer.from(JSON.stringify(viejo)) }); await p.waitForTimeout(200);
+  ver('un diseño de antes se abre igual y junta los repetidos', !cambiadas(viejo, await estado()).length && (await estado()).vidrios.length === viejo.vidrios.length - 1 && (await estado()).herramienta === 'elegir');
 
   // Tamaño y plantilla.
   await solapa('corte'); await p.fill('#ancho', '30'); await p.press('#ancho', 'Enter'); await p.waitForTimeout(100);
@@ -69,7 +99,11 @@ const ver = (nombre, bien, dato) => { if (!bien) malos++; console.log(bien ? 'bi
   ver('la pieza resalta su fila y no se pinta', hallada === n && await filas().first().getAttribute('aria-pressed') === 'true' && (await estado()).piezas.join() === piezasAntes);
   await p.click('#l-area'); await p.mouse.wheel(0, 100); await p.mouse.wheel(0, 100); await p.waitForTimeout(150);
   ver('la rueda no cambia los límites', (await estado()).limites.area === 10, (await estado()).limites.area);
+  await p.mouse.move(5, 5); await solapa('vidrios'); await solapa('corte');
+  await filas().first().click(); await solapa('vidrios');
+  ver('de Corte a Vidrios con la misma pieza', (await p.innerText('#editar-n')) === 'Pieza ' + await filas().first().getAttribute('data-n'), await p.innerText('#editar-n')); await solapa('corte');
   await p.click('#limites-volver'); ver('volver a los límites', (await estado()).limites.area === 1.5 && !(await p.isVisible('#limites-cambiados')));
+
 
   // Compra.
   await solapa('compra'); await p.locator('#compra input').first().fill('1000');
