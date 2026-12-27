@@ -1,10 +1,10 @@
 # Trasluz
 
-Un taller de vitrales en el navegador. Elegís un dibujo, lo pintás con distintos tipos de vidrio, lo ves con luz atrás o sin luz, y bajás la plantilla en tamaño real para cortarlo.
+Un taller de vitrales en el navegador. Elegís un dibujo, lo pintás con distintos tipos de vidrio, lo ves con luz atrás o sin luz, y bajás la plantilla en tamaño real para cortarlo. Lo que sigue está en [PLAN.md](PLAN.md).
 
 - **Dibujo:** hay muestras, un generador geométrico (Penrose, estrellas árabes y rosetones), y se puede abrir cualquier SVG hecho con líneas. La página encuentra sola las piezas cerradas y marca las líneas que no cierran.
 - **Vidrios:** catedral, martillado, con relieve, agua, con burbujas, opalescente, veteado, con nubes e iridiscente. Cada pieza puede tener el suyo: se eligen una o varias y se les cambia el color, el tipo y la dirección de la veta, que sale como flecha en la plantilla. También se puede pintar con un pincel, o empezar con todo en blanco e ir eligiendo.
-- **Corte:** tamaño final, espacio para el estaño y aviso de las piezas difíciles, con los números sobre el dibujo.
+- **Corte:** tamaño final, espacio para el estaño y aviso de las piezas difíciles, con los números sobre el dibujo. La plantilla baja en PDF para A4, A3 o Carta, repartida en hojas con marcas para unirlas y una regla de 10 cm, o en SVG.
 - **Compra:** cuánto vidrio de cada uno, con desperdicio, planchas y costo, los metros de cinta de cobre y el estaño estimado.
 - **Guardar:** en el navegador, en un archivo o en un enlace que lleva el diseño adentro.
 
@@ -20,11 +20,12 @@ Abrí `index.html`. No hay nada que instalar ni compilar.
 |---|---|
 | `geometria.js` | Inventa los diseños geométricos y mide si una pieza se puede cortar |
 | `trazos.js` | Lee un SVG, encuentra las piezas, deja el espacio para el estaño y arma la plantilla |
+| `pdf.js` | Arma el PDF para imprimir, repartido en hojas. Sin librerías |
 | `vidrio.js` | Dibuja los vidrios con WebGL. Cada tipo está calculado por código, a escala real |
 | `muestras.js` | Los dibujos de muestra, originales de este proyecto |
 | `app.js`, `index.html`, `estilo.css` | La página |
 
-La plantilla tiene capas de Inkscape: piezas, números, dirección de la veta y, si se deja espacio para el estaño, el dibujo original oculto para armar encima.
+El SVG tiene capas de Inkscape: piezas, números, dirección de la veta y, si se deja espacio para el estaño, el dibujo original oculto para armar encima.
 
 ## Valores de entrada
 
@@ -42,5 +43,6 @@ Necesitan Node y Playwright.
 ```
 node pruebas/generador.js 300   # miles de diseños: sin huecos, sin encimarse y cortables
 node pruebas/piezas.js          # lectura de SVG, piezas y espacio para el estaño
+node pruebas/pdf.js             # el PDF: regla, tamaño de las piezas y uniones entre hojas
 node pruebas/sitio.js           # la página entera, como la usa una persona
 ```

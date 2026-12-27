@@ -1,6 +1,6 @@
 {
 const $ = id => document.getElementById(id);
-const T = window.Trazos, V = window.Vitral, TIPOS = window.Vidrio.TIPOS, MUESTRAS = window.MUESTRAS;
+const T = window.Trazos, H = window.Hojas, V = window.Vitral, TIPOS = window.Vidrio.TIPOS, MUESTRAS = window.MUESTRAS;
 const enClaude = !!window.claude;
 
 const v = (color, tipo, color2) => ({ color, tipo: tipo || 'catedral', color2: color2 || '#ffffff', precio: 0 });
@@ -19,7 +19,7 @@ const GEN = { familia: 'penrose', ancho: 40, alto: 50, pieza: 4, simetria: 10, s
 const BASE = {
   nombre: '', patron: null, ancho: null, tolerancia: 1.5, espacio: 0, limites: V.LIMITES,
   vidrios: PALETAS['Clásica'], pincel: null, piezas: null, giros: {}, conColor: true, vista: 'luz', herramienta: 'elegir', solapa: 'dibujo',
-  desperdicio: 30, plancha: [30, 30], gramos: 80,
+  desperdicio: 30, plancha: [30, 30], gramos: 80, papel: 'a4',
 };
 const copiar = x => JSON.parse(JSON.stringify(x));
 
@@ -169,13 +169,14 @@ function sanear(q) {
   r.pincel = vidrio(q.pincel) || copiar(r.vidrios[0]); r.conColor = q.conColor !== false;
   r.desperdicio = entre(q.desperdicio, 0, 100, 30);
   r.gramos = entre(q.gramos, 10, 400, 80);
+  if (Object.hasOwn(H.PAPELES, String(q.papel))) r.papel = q.papel;
   if (Array.isArray(q.plancha)) r.plancha = [entre(q.plancha[0], 5, 200, 30), entre(q.plancha[1], 5, 200, 30)];
   if (['luz', 'frente', 'plantilla'].includes(q.vista)) r.vista = q.vista;
   if (['dibujo', 'vidrios', 'corte', 'compra'].includes(q.solapa)) r.solapa = q.solapa;
   return r;
 }
 // Solo lo que hace falta para rehacer el diseño, para archivos y enlaces.
-const paraGuardar = () => { const { nombre, patron, ancho, tolerancia, espacio, limites, vidrios, piezas, giros, desperdicio, plancha, gramos } = s; return { trasluz: 1, nombre, patron, ancho, tolerancia, espacio, limites, vidrios, piezas, giros, desperdicio, plancha, gramos }; };
+const paraGuardar = () => { const { nombre, patron, ancho, tolerancia, espacio, limites, vidrios, piezas, giros, desperdicio, plancha, gramos, papel } = s; return { trasluz: 1, nombre, patron, ancho, tolerancia, espacio, limites, vidrios, piezas, giros, desperdicio, plancha, gramos, papel }; };
 
 // Abre un diseño y conserva lo que es de la persona y no del dibujo.
 function abrir(q) {
@@ -223,8 +224,17 @@ function dibujar() {
   }
   const m = d.piezas[(encima || foco || elegida) - 1];
   if (m) { c.strokeStyle = resalte(m); c.lineWidth = (viendoVidrios ? 1.5 : 2.5) * dpr / k; c.stroke(m.ruta); }
-  if (s.solapa === 'corte') numeros(c, m);
+  if (s.solapa === 'corte') { numeros(c, m); if (s.vista === 'plantilla') uniones(c); }
   marcas(c);
+}
+
+// Por dónde se unen las hojas del PDF.
+function uniones(c) {
+  const { k, dpr } = marco, r = H.repartir(d, s.papel), { x, y, w, h } = d.caja, m = 5;
+  c.beginPath();
+  for (let i = 1; i < r.cols; i++) { const q = r.x0 + i * r.paso[0]; c.moveTo(q, y - m); c.lineTo(q, y + h + m); }
+  for (let i = 1; i < r.filas; i++) { const q = r.y0 + i * r.paso[1]; c.moveTo(x - m, q); c.lineTo(x + w + m, q); }
+  c.strokeStyle = '#1f3fa8'; c.lineWidth = 2 * dpr / k; c.setLineDash([8 * dpr / k, 6 * dpr / k]); c.stroke(); c.setLineDash([]);
 }
 
 // Los números de la plantilla, también sobre el vidrio. Los de las piezas difíciles van
@@ -448,6 +458,12 @@ function solapaCorte() {
   $('alto-n').textContent = `Queda de ${n1(d.caja.h / 10)} cm de alto.`;
   poner('espacio', s.espacio); $('espacio-o').textContent = s.espacio ? n1(s.espacio) + ' mm' : 'sin espacio';
   $('con-color').checked = s.conColor;
+  marcar('papel', s.papel);
+  $('bajar-pdf').disabled = $('bajar-svg').disabled = !d.piezas.length;
+  if (d.piezas.length) {
+    const r = H.repartir(d, s.papel), n = r.hojas.length;
+    $('hojas-n').textContent = n === 1 ? `Entra en una hoja ${r.papel.nombre}.` : `Son ${n} hojas ${r.papel.nombre} para unir, con marcas. En la vista Plantilla se ve por dónde se reparten.`;
+  } else $('hojas-n').textContent = '';
   const lista = marcadas = revisarEspacio();
   $('dificiles-n').textContent = lista.length ? `${lista.length} de ${d.piezas.length} se ${lista.length === 1 ? 'puede' : 'pueden'} complicar. En el dibujo tienen el número en rojo. Tocá una para ver cuál es.` : d.piezas.length ? 'Ninguna. Todas las piezas cumplen los límites.' : '';
   $('dificiles').innerHTML = lista.map(q => `<li class="mal"><button type="button" data-n="${q.numero}"><b>${q.numero}</b><span>${q.t[0].toUpperCase() + q.t.slice(1)}.</span></button></li>`).join('');
@@ -566,6 +582,7 @@ $('ancho').addEventListener('change', () => {
   if (esGen()) { const o = s.patron.op, f = q / o.ancho; gen({ ancho: entre(Math.round(q), 15, 80, 40), alto: entre(Math.round(o.alto * f), 15, 80, 50) }); } else cambiar(() => { s.ancho = q; }, { dibujo: true });
 });
 $('espacio').addEventListener('input', () => cambiar(() => { s.espacio = +$('espacio').value; }, { grupo: 'espacio' }));
+alElegir('papel', q => { s.papel = q; actualizar(); });
 $('con-color').addEventListener('change', () => { s.conColor = $('con-color').checked; actualizar(); });
 function ponerLimites(limites) {
   s.limites = limites; elegida = 0;
@@ -684,9 +701,15 @@ async function bajar(nombre, texto, tipo) {
   } catch (_) { decir('No se bajó. Probá de nuevo.'); return false; }
 }
 const archivoDe = fin => (s.nombre.normalize('NFD').replace(/[^\w -]/g, '').trim().replace(/\s+/g, '-').toLowerCase() || 'vitral') + fin;
-$('bajar').addEventListener('click', async () => {
-  const texto = T.svg(d, { espacio: s.espacio, conColor: s.conColor, colorDe: p => vidrioDe(p).color, giroDe: p => conVeta(p) ? giroDe(p) : null });
-  if (await bajar(archivoDe('-plantilla.svg'), texto, 'image/svg+xml')) decir('Plantilla lista. Imprimila al 100 %, sin ajustar a la página.');
+const opcionesPlantilla = () => ({ espacio: s.espacio, conColor: s.conColor, colorDe: p => vidrioDe(p).color, giroDe: p => conVeta(p) ? giroDe(p) : null });
+async function bajarPdf() {
+  const n = H.repartir(d, s.papel).hojas.length, papel = H.PAPELES[s.papel].nombre;
+  const texto = H.plantillaDeCorte(d, Object.assign(opcionesPlantilla(), { papel: s.papel, nombre: s.nombre }));
+  if (await bajar(archivoDe('-corte.pdf'), texto, 'application/pdf')) decir(`PDF listo, ${n === 1 ? 'una hoja' : n + ' hojas'} ${papel}. Imprimilo al 100 %, sin ajustar a la página, y medí la regla antes de cortar.`);
+}
+for (const id of ['bajar', 'bajar-pdf']) $(id).addEventListener('click', bajarPdf);
+$('bajar-svg').addEventListener('click', async () => {
+  if (await bajar(archivoDe('-plantilla.svg'), T.svg(d, opcionesPlantilla()), 'image/svg+xml')) decir('SVG listo, en tamaño real y con capas de Inkscape.');
 });
 $('exportar').addEventListener('click', async () => { if (await bajar(archivoDe('.trasluz.json'), JSON.stringify(paraGuardar()), 'application/json')) decir('Diseño bajado. Se vuelve a abrir con el botón «Abrir un SVG de tu computadora».'); });
 
@@ -696,7 +719,7 @@ async function cargar(f) {
   const texto = await f.text();
   let q = null;
   if (/\.json$/i.test(f.name)) { try { q = JSON.parse(texto); } catch (_) { q = null; } }
-  else q = { nombre: f.name.replace(/\.svg$/i, ''), patron: { tipo: 'svg', svg: texto }, vidrios: s.vidrios.slice(0, DE_PALETA), espacio: s.espacio, limites: s.limites, desperdicio: s.desperdicio, plancha: s.plancha, gramos: s.gramos };
+  else q = { nombre: f.name.replace(/\.svg$/i, ''), patron: { tipo: 'svg', svg: texto }, vidrios: s.vidrios.slice(0, DE_PALETA), espacio: s.espacio, limites: s.limites, desperdicio: s.desperdicio, plancha: s.plancha, gramos: s.gramos, papel: s.papel };
   decir(abrir(q)); actualizar();
 }
 $('archivo').addEventListener('change', () => { cargar($('archivo').files[0]); $('archivo').value = ''; });
@@ -762,7 +785,7 @@ function miniatura(q, w, h) {
   return `<svg viewBox="${c.x - m} ${c.y - m} ${c.w + 2 * m} ${c.h + 2 * m}" aria-hidden="true">${dib.piezas.map((p, i) => `<path d="${T.camino(p.curvas)}" fill="${l[piezas[i]].color}" stroke="#150a10" stroke-width="${m * 1.6}"/>`).join('')}</svg>`;
 }
 $('muestras').innerHTML = MUESTRAS.map((q, i) => boton(i, false, miniatura(q) + esc(q.nombre))).join('');
-alElegir('muestras', i => { decir(abrir(Object.assign({ desperdicio: s.desperdicio, plancha: s.plancha, gramos: s.gramos, espacio: s.espacio, limites: s.limites }, copiar(MUESTRAS[i])))); actualizar(); if (matchMedia('(max-width:860px)').matches) scrollTo({ top: 0 }); });
+alElegir('muestras', i => { decir(abrir(Object.assign({ desperdicio: s.desperdicio, plancha: s.plancha, gramos: s.gramos, papel: s.papel, espacio: s.espacio, limites: s.limites }, copiar(MUESTRAS[i])))); actualizar(); if (matchMedia('(max-width:860px)').matches) scrollTo({ top: 0 }); });
 $('familias').innerHTML = Object.keys(V.FAMILIAS).map(f => boton(f, false, miniatura({ patron: { tipo: 'gen', op: Object.assign({}, GEN, { familia: f, simetria: V.FAMILIAS[f].simetrias[0], ancho: 18, alto: 18, pieza: f === 'roseton' ? 3.4 : 4.5 }) } }) + V.FAMILIAS[f].nombre)).join('');
 
 async function arrancar(previo) {

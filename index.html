@@ -111,7 +111,14 @@
         <h2>Espacio para el estaño</h2>
         <label class="barra"><span>Entre pieza y pieza</span><output id="espacio-o"></output><input id="espacio" type="range" min="0" max="3" step="0.1"></label>
         <p class="nota">Es opcional. Sin espacio, las piezas vecinas comparten la línea. Con espacio, cada pieza se achica la mitad de esa medida.</p>
-        <label class="tilde"><input id="con-color" type="checkbox"> Plantilla con los colores en claro</label>
+      </section>
+      <section>
+        <h2>Plantilla para cortar</h2>
+        <div class="opciones" id="papel" role="group" aria-label="Tamaño del papel"><button type="button" data-v="a4">A4</button><button type="button" data-v="a3">A3</button><button type="button" data-v="carta">Carta</button></div>
+        <p class="nota" id="hojas-n"></p>
+        <label class="tilde"><input id="con-color" type="checkbox"> Con los colores en claro</label>
+        <div class="fila"><button type="button" id="bajar-pdf" class="fuerte">Bajar PDF</button><button type="button" id="bajar-svg">Bajar SVG</button></div>
+        <p class="nota">El PDF es para papel autoadhesivo, en tamaño real. El SVG va entero, sin repartir, para Inkscape.</p>
       </section>
       <section>
         <h2>Piezas difíciles</h2>
@@ -145,6 +152,7 @@
 </main>
 <script src="geometria.js"></script>
 <script src="trazos.js"></script>
+<script src="pdf.js"></script>
 <script src="vidrio.js"></script>
 <script src="muestras.js"></script>
 <script src="app.js"></script>

@@ -62,7 +62,7 @@ const ver = (nombre, bien, dato) => { if (!bien) malos++; console.log(bien ? 'bi
   ver('empezar en blanco', blanco(await estado()) === 23 && await p.isVisible('#p-vidrios'));
   await p.mouse.click(...medio); await p.click('#tipos [data-v=relieve]'); ver('una pieza elegida, el resto en blanco', blanco(await estado()) === 22);
   await solapa('compra'); ver('la compra avisa lo que falta', /22 piezas/.test(await p.innerText('#compra-blancas')) && await p.locator('#compra li').count() === 1);
-  await solapa('corte'); const vacia = await bajar('#bajar'); ver('la plantilla sale entera', (vacia.texto.match(/id="pieza-/g) || []).length === 23);
+  await solapa('corte'); const vacia = await bajar('#bajar-svg'); ver('la plantilla sale entera', (vacia.texto.match(/id="pieza-/g) || []).length === 23);
   await p.reload(); await p.waitForSelector('#muestras button', { state: 'attached' }); ver('sigue igual al volver a entrar', blanco(await estado()) === 22);
   await solapa('vidrios'); await p.click('#sugeridos'); ver('volver a los colores sugeridos', !cambiadas(sugerido, await estado()).length);
   await p.mouse.click(...medio); await p.click('#borrar-vidrio'); ver('dejar una en blanco', blanco(await estado()) === 1);
@@ -81,13 +81,15 @@ const ver = (nombre, bien, dato) => { if (!bien) malos++; console.log(bien ? 'bi
 
   // Tamaño y plantilla.
   await solapa('corte'); await p.fill('#ancho', '30'); await p.press('#ancho', 'Enter'); await p.waitForTimeout(100);
-  const svg = await bajar('#bajar');
+  const svg = await bajar('#bajar-svg');
   ver('tamaño real en mm', /width="310mm"/.test(svg.texto), svg.texto.slice(100, 300));
   ver('piezas, números y vetas', (svg.texto.match(/id="pieza-/g) || []).length === 23 && (svg.texto.match(/<text/g) || []).length === 23 && /capa-vetas/.test(svg.texto));
   ver('sin espacio de entrada, con las líneas originales', (await estado()).espacio === 0 && !/capa-armado/.test(svg.texto));
   await p.evaluate(() => { const e = document.getElementById('espacio'); e.value = 1; e.dispatchEvent(new Event('input', { bubbles: true })); });
-  const conEspacio = await bajar('#bajar');
+  const conEspacio = await bajar('#bajar-svg');
   ver('con espacio, capa para armar', /capa-armado/.test(conEspacio.texto) && (await estado()).espacio === 1);
+  const pdf = await bajar('#bajar'); ver('el PDF baja y es un PDF', /-corte\.pdf$/.test(pdf.nombre) && pdf.texto.startsWith('%PDF-1.4') && /%%EOF\s*$/.test(pdf.texto));
+  await p.click('#papel [data-v=a3]'); ver('elegir el papel', (await estado()).papel === 'a3' && /A3/.test(await p.innerText('#hojas-n')));
   await p.click('#deshacer');
   const vuelta = await p.evaluate(t => { const d = Trazos.encontrar(Trazos.leerSvg(t).trazos, 0); return d.piezas.length; }, svg.texto.replace(/<g [^>]*capa-vetas[\s\S]*?<\/g>/, ''));
   ver('la plantilla se vuelve a abrir', vuelta === 23, vuelta);
