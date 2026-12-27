@@ -1,0 +1,145 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<title>Trasluz</title>
+<meta name="claude:search" content="Taller de vitrales Tiffany: se elige un dibujo de muestra, se inventa uno geométrico o se abre un SVG propio, se pinta con distintos tipos de vidrio (catedral, opalescente, veteado, martillado) y se ve con luz atrás o sin luz. Calcula el espacio para la cinta de cobre, avisa qué piezas son difíciles, arma la lista de compras y baja una plantilla numerada en tamaño real. Fondo oscuro, vitral grande. Stained glass pattern maker.">
+<meta name="description" content="Pintá un vitral con vidrios de verdad, miralo a trasluz y bajá la plantilla para cortarlo.">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Cg stroke='%23150a10' stroke-width='2'%3E%3Cpath fill='%23c81e3a' d='M16 2 30 16H16z'/%3E%3Cpath fill='%23f0b323' d='M30 16 16 30V16z'/%3E%3Cpath fill='%231f3fa8' d='M16 30 2 16h14z'/%3E%3Cpath fill='%232f8f6b' d='M2 16 16 2v14z'/%3E%3C/g%3E%3C/svg%3E">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Federo&family=Figtree:wght@400;600&display=swap">
+<link rel="stylesheet" href="estilo.css">
+</head>
+<body>
+<main>
+  <section class="vidrio" aria-label="Vitral">
+    <header>
+      <div><h1>Trasluz</h1><p id="titulo"></p></div>
+      <div class="opciones" id="vista" role="group" aria-label="Cómo verlo">
+        <button data-v="luz">Con luz</button><button data-v="frente">Sin luz</button><button data-v="plantilla">Plantilla</button>
+      </div>
+    </header>
+    <div class="escena" id="escena">
+      <canvas id="lienzo" tabindex="0" role="application" aria-label="Vitral. Con las flechas elegís una pieza, con Enter la pintás y con los corchetes girás la veta."></canvas>
+    </div>
+    <div class="pie">
+      <p id="resumen" aria-live="polite"></p>
+      <div class="fila"><button id="deshacer">Deshacer</button><button id="rehacer">Rehacer</button><button id="bajar" class="fuerte">Bajar plantilla</button></div>
+    </div>
+  </section>
+
+  <div class="controles">
+    <div class="opciones solapas" id="solapas" role="tablist">
+      <button role="tab" data-v="dibujo">Dibujo</button><button role="tab" data-v="vidrios">Vidrios</button><button role="tab" data-v="corte">Corte</button><button role="tab" data-v="compra">Compra</button>
+    </div>
+    <p id="aviso" role="status"></p>
+
+    <div id="p-dibujo" role="tabpanel">
+      <section>
+        <h2>Tu dibujo</h2>
+        <label class="archivo fuerte">Abrir un SVG de tu computadora<input type="file" id="archivo" accept=".svg,.json,image/svg+xml,application/json"></label>
+        <p class="nota">También podés soltarlo sobre la página. Sirve cualquier dibujo hecho con líneas, por ejemplo calcado en Inkscape.</p>
+      </section>
+      <section id="s-revisar">
+        <h2>Para revisar</h2>
+        <label class="barra"><span>Unir puntas que casi se tocan</span><output id="tolerancia-o"></output><input id="tolerancia" type="range" min="0" max="5" step="0.25"></label>
+        <ul id="revisar" class="lista"></ul>
+      </section>
+      <section>
+        <h2>Muestras</h2>
+        <div class="muestras" id="muestras"></div>
+      </section>
+      <section>
+        <h2>Inventar uno geométrico</h2>
+        <div class="familias" id="familias"></div>
+        <div id="s-generador">
+          <div class="semilla"><button type="button" id="antes" aria-label="Diseño anterior">‹</button><label>N.º <input id="semilla" type="number" min="1" max="99999" inputmode="numeric"></label><button type="button" id="otro" class="fuerte">Otro diseño</button></div>
+          <label class="barra"><span id="g-ancho-n">Ancho</span><output id="g-ancho-o"></output><input id="g-ancho" type="range" min="15" max="80" step="1"></label>
+          <label class="barra" id="fila-alto"><span>Alto</span><output id="g-alto-o"></output><input id="g-alto" type="range" min="15" max="80" step="1"></label>
+          <label class="barra"><span>Tamaño de las piezas</span><output id="g-pieza-o"></output><input id="g-pieza" type="range" min="2" max="10" step="0.25"></label>
+          <p class="rotulo">Simetría</p>
+          <div class="opciones" id="simetria" role="group" aria-label="Simetría"></div>
+          <label class="tilde" id="fila-centrado"><input id="centrado" type="checkbox"> Con una estrella en el centro</label>
+          <label class="barra" id="fila-punta"><span>Filo de las estrellas</span><output id="g-punta-o"></output><input id="g-punta" type="range" min="46" max="64" step="1"></label>
+        </div>
+      </section>
+      <section>
+        <h2>Guardar y compartir</h2>
+        <div class="fila"><input id="nombre" type="text" maxlength="60" aria-label="Nombre del diseño"><button type="button" id="guardar">Guardar</button></div>
+        <ul id="guardados" class="lista"></ul>
+        <div class="fila"><button type="button" id="enlace">Copiar enlace</button><button type="button" id="exportar">Bajar diseño</button></div>
+        <p class="nota" id="nota-guardar">Lo guardado queda solo en este navegador. El archivo del diseño se vuelve a abrir con el botón de arriba.</p>
+      </section>
+    </div>
+
+    <div id="p-vidrios" role="tabpanel">
+      <section>
+        <h2>Vidrios</h2>
+        <p class="nota">Elegí uno y tocá las piezas. Si arrastrás, pintás varias. El número es cuánto lleva en cm².</p>
+        <div class="vidrios" id="vidrios" role="group" aria-label="Vidrios"></div>
+        <button type="button" id="agregar">Agregar un vidrio</button>
+      </section>
+      <section>
+        <h2 id="editar-n">Este vidrio</h2>
+        <div class="fila colores"><label class="elegido"><input type="color" id="color"> Color</label><label class="elegido" id="fila-color2"><input type="color" id="color2"> Segundo color</label></div>
+        <div class="tipos" id="tipos" role="group" aria-label="Tipo de vidrio"></div>
+        <p class="nota" id="tipo-detalle"></p>
+      </section>
+      <section>
+        <h2>Al tocar una pieza</h2>
+        <div class="opciones" id="herramienta" role="group" aria-label="Al tocar una pieza"><button type="button" data-v="pintar">Pintarla</button><button type="button" data-v="girar">Girar la veta</button></div>
+        <p class="nota" id="ayuda-veta"></p>
+      </section>
+      <section>
+        <h2>Paletas</h2>
+        <div class="paletas" id="paletas" role="group" aria-label="Paletas"></div>
+        <label class="campo" id="fila-reparto">Repartir <select id="reparto"><option value="forma">según la forma</option><option value="centro">del centro hacia afuera</option><option value="caida">de arriba hacia abajo</option><option value="mezcla">mezclados</option></select></label>
+      </section>
+    </div>
+
+    <div id="p-corte" role="tabpanel">
+      <section>
+        <h2>Tamaño</h2>
+        <label class="campo">Ancho final <span><input id="ancho" type="number" min="3" max="200" step="0.1"> cm</span></label>
+        <p class="nota" id="alto-n"></p>
+      </section>
+      <section>
+        <h2>Espacio para la cinta de cobre</h2>
+        <label class="barra"><span>Entre pieza y pieza</span><output id="espacio-o"></output><input id="espacio" type="range" min="0" max="3" step="0.1"></label>
+        <p class="nota">Cada pieza se achica la mitad de esa medida. Para cinta de cobre se suele dejar alrededor de 1 mm.</p>
+        <label class="tilde"><input id="con-color" type="checkbox"> Plantilla con los colores en claro</label>
+      </section>
+      <section>
+        <h2>Piezas difíciles</h2>
+        <p id="dificiles-n"></p>
+        <ul id="dificiles" class="lista"></ul>
+        <details><summary>Cambiar los límites</summary>
+          <p class="nota">Son una estimación. Poné los tuyos. Los diseños geométricos se rehacen para cumplirlos.</p>
+          <label class="campo">Punta más fina <span><input id="l-angulo" type="number" min="15" max="60" step="1"> °</span></label>
+          <label class="campo">Parte más angosta <span><input id="l-ancho" type="number" min="3" max="30" step="1"> mm</span></label>
+          <label class="campo">Pieza más chica <span><input id="l-area" type="number" min="0.5" max="10" step="0.5"> cm²</span></label>
+          <label class="campo">Curva hacia adentro <span><input id="l-hundido" type="number" min="7" max="40" step="1"> %</span></label>
+        </details>
+      </section>
+    </div>
+
+    <div id="p-compra" role="tabpanel">
+      <section>
+        <h2>Lista de compras</h2>
+        <div class="fila medidas"><label>Plancha <span><input id="plancha-w" type="number" min="5" max="200" step="1" aria-label="Ancho de la plancha en cm"> × <input id="plancha-h" type="number" min="5" max="200" step="1" aria-label="Alto de la plancha en cm"> cm</span></label></div>
+        <label class="barra"><span>Desperdicio</span><output id="desperdicio-o"></output><input id="desperdicio" type="range" min="0" max="100" step="5"></label>
+        <ul id="compra" class="compra"></ul>
+        <p id="total"></p>
+        <button type="button" id="copiar-lista">Copiar la lista</button>
+        <p class="nota">Las planchas salen de la superficie, así que una pieza muy larga puede pedir una más. El precio es por plancha y lo ponés vos.</p>
+      </section>
+    </div>
+  </div>
+</main>
+<script src="geometria.js"></script>
+<script src="trazos.js"></script>
+<script src="vidrio.js"></script>
+<script src="muestras.js"></script>
+<script src="app.js"></script>
+</body>
+</html>

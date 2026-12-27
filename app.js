@@ -1,0 +1,580 @@
+{
+const $ = id => document.getElementById(id);
+const T = window.Trazos, V = window.Vitral, TIPOS = window.Vidrio.TIPOS, MUESTRAS = window.MUESTRAS;
+const enClaude = !!window.claude;
+
+const v = (color, tipo, color2) => ({ color, tipo: tipo || 'catedral', color2: color2 || '#ffffff', precio: 0 });
+const PALETAS = {
+  'Catedral': [v('#1f3fa8', 'relieve'), v('#c81e3a'), v('#f0b323', 'martillado'), v('#2f8f6b'), v('#6b2fa0'), v('#8fc6ea', 'agua')],
+  'Laguna':   [v('#0e6f8e', 'agua'), v('#46b3b0', 'veteado', '#d9f0e4'), v('#14407a'), v('#f2c879', 'opalescente'), v('#d9f0e4', 'burbujas'), v('#7fb7e0', 'nubes')],
+  'Atardecer':[v('#e4572e', 'veteado', '#f6c04c'), v('#f6a03c'), v('#b3204d'), v('#5c1f5e'), v('#ffe0a3', 'opalescente'), v('#f7a7a0', 'nubes')],
+  'Libélula': [v('#5f8f2f', 'veteado', '#c9d86a'), v('#b9cf5a'), v('#1f6a5c', 'agua'), v('#d58a2c', 'martillado'), v('#f3efc7', 'opalescente'), v('#7fc3b4', 'iridiscente')],
+  'Glicina':  [v('#6a4bb5', 'veteado', '#c9b0f0'), v('#b79be8', 'nubes'), v('#35499e'), v('#e59ac4', 'opalescente'), v('#efe6ff', 'iridiscente'), v('#8ed0c6')],
+  'Panal':    [v('#f0a01e', 'martillado'), v('#ffd257'), v('#c4621a', 'veteado', '#f3a53a'), v('#54301f', 'opalescente'), v('#dcedf0', 'iridiscente'), v('#ffb703')],
+};
+const CLAVE = 'trasluz-1', CLAVE_GUARDADOS = 'trasluz-guardados';
+const MAX_VIDRIOS = 24;
+const GEN = { familia: 'penrose', ancho: 40, alto: 50, pieza: 4, simetria: 10, semilla: 1, centrado: true, punta: 56, reparto: 'forma' };
+const BASE = {
+  nombre: '', patron: null, ancho: null, tolerancia: 1.5, espacio: 1, limites: V.LIMITES,
+  vidrios: PALETAS.Catedral, activo: 0, piezas: null, giros: {}, conColor: true, vista: 'luz', herramienta: 'pintar', solapa: 'dibujo',
+  desperdicio: 30, plancha: [30, 30],
+};
+const copiar = x => JSON.parse(JSON.stringify(x));
+
+// s es todo lo que se guarda. d es el dibujo, ya en piezas y en su tamaño final.
+let s = null, base = null, d = null, claveBase = '', dificiles = [];
+let atras = [], adelante = [], ultima = '';
+let encima = 0, foco = 0, luz = [0.4, 0.25], forma = 0;
+
+const n1 = x => (Math.round(x * 10) / 10).toLocaleString('es-AR');
+const n2 = x => (Math.round(x * 100) / 100).toLocaleString('es-AR');
+const esc = t => String(t).replace(/[&<>"']/g, c => '&#' + c.charCodeAt(0) + ';');
+const vidrioDe = p => s.vidrios[s.piezas[p.numero - 1]] || s.vidrios[0];
+const giroDe = p => s.giros[p.numero] ?? (p.natural = p.natural ?? T.direccion(p));
+const conVeta = p => !!TIPOS[vidrioDe(p).tipo].veta;
+const esGen = () => s.patron.tipo === 'gen';
+
+// ---------- calcular el dibujo ----------
+let leidos = { svg: null, trazos: null };
+function calcular() {
+  const clave = JSON.stringify([esGen() ? s.patron.op : s.tolerancia, esGen() ? s.limites : 0]);
+  if (clave !== claveBase || base?.patron !== s.patron) {
+    base = null;
+    if (esGen()) {
+      const dis = V.generar(Object.assign({}, s.patron.op, { limites: s.limites }));
+      if (dis) { base = T.desdeDiseno(dis); base.pieza = dis.pieza; base.redondo = dis.redondo; }
+    } else {
+      if (leidos.svg !== s.patron.svg) leidos = { svg: s.patron.svg, trazos: T.leerSvg(s.patron.svg)?.trazos };
+      base = T.encontrar(leidos.trazos || [], s.tolerancia);
+      if (!base.caja) base = null;
+    }
+    if (base) base.patron = s.patron;
+    claveBase = clave;
+  }
+  const f = base && !esGen() && s.ancho ? s.ancho * 10 / base.caja.w : 1;
+  d = base ? (f === 1 ? base : T.escalar(base, f)) : { piezas: [], unidas: [], abiertas: [], sobras: [], astillas: [], borde: [], caja: { x: 0, y: 0, w: 100, h: 100 }, vacio: true };
+  d.piezas.forEach(p => { p.ruta = new Path2D(T.camino(p.curvas)); });
+  if (!s.piezas || s.piezas.length !== d.piezas.length || s.piezas.some(i => !(i < s.vidrios.length))) { s.piezas = repartir(); s.giros = {}; }
+  dificiles = revisarCorte();
+  forma++;
+}
+
+function repartir() {
+  if (esGen()) return d.piezas.map(indiceGen);
+  // A cada pieza, el vidrio menos usado que no tenga una vecina.
+  const res = [], usos = s.vidrios.map(() => 0);
+  for (const p of d.piezas) {
+    const vecinos = new Set(p.vecinas.filter(n => n < p.numero).map(n => res[n - 1]));
+    const orden = usos.map((u, i) => [u, i]).sort((a, b) => a[0] - b[0] || a[1] - b[1]).map(x => x[1]);
+    const i = orden.find(x => !vecinos.has(x)) ?? orden[0];
+    usos[i] += p.area; res.push(i);
+  }
+  return res;
+}
+function indiceGen(p) {
+  const o = s.patron.op, n = Math.min(6, s.vidrios.length), { w, h } = d.caja, [x, y] = p.centro;
+  if (o.reparto === 'centro') return Math.min(n - 1, Math.floor(n * Math.hypot((x - w / 2) / w, (y - h / 2) / h) / (o.familia === 'roseton' ? 0.48 : 0.62)));
+  if (o.reparto === 'caida') return Math.min(n - 1, Math.floor(n * y / h));
+  if (o.reparto === 'mezcla') return Math.floor(V.azar(p.numero * 977 + o.semilla)() * n);
+  const suerte = V.azar(o.semilla * 31 + 7), orden = Array.from({ length: n }, (_, i) => i);
+  for (let i = n - 1; i > 0; i--) { const j = Math.floor(suerte() * (i + 1)); [orden[i], orden[j]] = [orden[j], orden[i]]; }
+  if (o.familia === 'penrose') {
+    const anillo = Math.floor(Math.hypot(x - w / 2, y - h / 2) / (base.pieza * 26));
+    return orden[(p.tipo * 2 + (o.centrado ? anillo : p.giro)) % n];
+  }
+  return orden[(p.tipo + (p.giro ? 3 : 0)) % n];
+}
+
+function revisarCorte() {
+  const L = s.limites, res = [];
+  for (const p of d.piezas) {
+    const m = V.medir({ p: p.anillos[0] }), t = [];
+    if (p.anillos.length > 1) t.push('tiene un agujero en el medio, y eso no se corta');
+    if (m.roto) t.push('tiene una punta o un rincón muy cerrado');
+    else if (!esGen()) {
+      if (m.angulo < L.angulo - 0.5) t.push(`punta de ${Math.round(m.angulo)}°`);
+      if (m.ancho < L.ancho - 0.05) t.push(`${n1(m.ancho)} mm en lo más angosto`);
+      if (m.area < L.area - 0.005) t.push(`mide solo ${n1(m.area)} cm²`);
+      if (m.hundido > L.hundido + 0.5) t.push('curva muy honda hacia adentro');
+    }
+    if (t.length) res.push({ numero: p.numero, t: t.join(', ') });
+  }
+  return res;
+}
+
+// ---------- cambios y deshacer ----------
+const foto = () => ({ nombre: s.nombre, patron: s.patron, ancho: s.ancho, tolerancia: s.tolerancia, vidrios: copiar(s.vidrios), piezas: s.piezas.slice(), giros: Object.assign({}, s.giros), espacio: s.espacio });
+// `grupo` junta los pasos de un mismo control que se arrastra en un solo deshacer.
+function cambiar(fn, o = {}) {
+  if (!o.grupo || o.grupo !== ultima) { atras.push(foto()); if (atras.length > 100) atras.shift(); }
+  ultima = o.grupo || ''; adelante = [];
+  fn();
+  if (o.dibujo) calcular();
+  actualizar();
+}
+document.addEventListener('change', () => { ultima = ''; });
+function mover(desde, hacia) {
+  if (!desde.length) return;
+  hacia.push(foto()); Object.assign(s, desde.pop());
+  s.activo = Math.min(s.activo, s.vidrios.length - 1); ultima = '';
+  calcular(); actualizar();
+}
+
+// ---------- validar lo que viene de afuera ----------
+const esColor = c => /^#[0-9a-f]{6}$/i.test(c);
+const entre = (x, a, b, si) => Number.isFinite(+x) && x !== null && x !== '' ? Math.min(b, Math.max(a, +x)) : si;
+function sanear(q) {
+  if (!q || typeof q !== 'object' || !q.patron) return null;
+  const r = Object.assign(copiar(BASE), { nombre: String(q.nombre || '').slice(0, 60) });
+  if (q.patron.tipo === 'gen') {
+    const o = q.patron.op || {}, f = Object.hasOwn(V.FAMILIAS, String(o.familia)) ? o.familia : 'penrose', sim = V.FAMILIAS[f].simetrias;
+    r.patron = { tipo: 'gen', op: { familia: f, ancho: entre(o.ancho, 15, 80, 40), alto: entre(o.alto, 15, 80, 50), pieza: entre(o.pieza, 2, 10, 4), simetria: sim.includes(o.simetria) ? o.simetria : sim[0], semilla: Math.round(entre(o.semilla, 1, 99999, 1)), centrado: !!o.centrado, punta: entre(o.punta, 46, 64, 56), reparto: ['forma', 'centro', 'caida', 'mezcla'].includes(o.reparto) ? o.reparto : 'forma' } };
+  } else if (typeof q.patron.svg === 'string') r.patron = { tipo: 'svg', svg: q.patron.svg };
+  else return null;
+  if (Array.isArray(q.vidrios)) {
+    const l = q.vidrios.slice(0, MAX_VIDRIOS).filter(g => g && esColor(g.color)).map(g => ({ color: g.color, color2: esColor(g.color2) ? g.color2 : '#ffffff', tipo: Object.hasOwn(TIPOS, g.tipo) ? g.tipo : 'catedral', precio: entre(g.precio, 0, 1e9, 0) }));
+    if (l.length) r.vidrios = l;
+  }
+  if (Array.isArray(q.piezas) && q.piezas.every(i => Number.isInteger(i) && i >= 0 && i < r.vidrios.length)) r.piezas = q.piezas.slice(0, 5000);
+  if (q.giros && typeof q.giros === 'object') for (const [k, g] of Object.entries(q.giros).slice(0, 5000)) if (/^\d+$/.test(k) && Number.isFinite(+g)) r.giros[k] = ((Math.round(+g) % 180) + 180) % 180;
+  r.ancho = q.ancho ? entre(q.ancho, 3, 200, null) : null;
+  r.tolerancia = entre(q.tolerancia, 0, 5, 1.5); r.espacio = entre(q.espacio, 0, 3, 1);
+  const l = q.limites || {}; r.limites = { angulo: entre(l.angulo, 15, 60, 30), ancho: entre(l.ancho, 3, 30, 8), area: entre(l.area, 0.5, 10, 1.5), hundido: entre(l.hundido, 7, 40, 13) };
+  r.activo = Math.round(entre(q.activo, 0, r.vidrios.length - 1, 0)); r.conColor = q.conColor !== false;
+  r.desperdicio = entre(q.desperdicio, 0, 100, 30);
+  if (Array.isArray(q.plancha)) r.plancha = [entre(q.plancha[0], 5, 200, 30), entre(q.plancha[1], 5, 200, 30)];
+  if (['luz', 'frente', 'plantilla'].includes(q.vista)) r.vista = q.vista;
+  if (q.herramienta === 'girar') r.herramienta = 'girar';
+  if (['dibujo', 'vidrios', 'corte', 'compra'].includes(q.solapa)) r.solapa = q.solapa;
+  return r;
+}
+// Solo lo que hace falta para rehacer el diseño, para archivos y enlaces.
+const paraGuardar = () => { const { nombre, patron, ancho, tolerancia, espacio, limites, vidrios, piezas, giros, desperdicio, plancha } = s; return { trasluz: 1, nombre, patron, ancho, tolerancia, espacio, limites, vidrios, piezas, giros, desperdicio, plancha }; };
+
+// Abre un diseño y conserva lo que es de la persona y no del dibujo.
+function abrir(q) {
+  const r = sanear(q); if (!r) return 'Ese archivo no es un diseño de Trasluz.';
+  if (r.patron.tipo === 'svg') {
+    let l = null; try { l = T.leerSvg(r.patron.svg); } catch (_) { l = null; }
+    if (!l || !l.trazos.length) return 'No encontré líneas en ese archivo. Tiene que ser un SVG con trazos, no una foto adentro de un SVG.';
+    if (l.trazos.reduce((n, t) => n + t.length, 0) > 4000) return 'Ese dibujo tiene demasiadas líneas para esta página.';
+  }
+  if (s) { atras.push(foto()); adelante = []; ultima = ''; r.vista = s.vista === 'frente' ? 'frente' : 'luz'; r.solapa = s.solapa; }
+  s = r; foco = encima = 0; calcular();
+  return '';
+}
+
+// ---------- dibujar ----------
+const pintor = window.Vidrio.crear(), muestrario = window.Vidrio.crear();
+let marco = null, pedido = 0;
+const redibujar = () => { cancelAnimationFrame(pedido); pedido = requestAnimationFrame(dibujar); };
+
+function dibujar() {
+  const z = $('lienzo'); if (!d || !z.clientWidth || !z.clientHeight) return;
+  let dpr = Math.min(2, window.devicePixelRatio || 1);
+  dpr = Math.min(dpr, Math.max(1, Math.sqrt(2.6e6 / (z.clientWidth * z.clientHeight))));
+  const w = Math.round(z.clientWidth * dpr), h = Math.round(z.clientHeight * dpr);
+  if (z.width !== w || z.height !== h) { z.width = w; z.height = h; }
+  const c = z.getContext('2d'), { caja } = d, aire = Math.max(caja.w, caja.h) * 0.05;
+  const k = Math.min(w / (caja.w + 2 * aire), h / (caja.h + 2 * aire));
+  const x = w / 2 - (caja.x + caja.w / 2) * k, y = h / 2 - (caja.y + caja.h / 2) * k;
+  marco = { k, x, y, dpr };
+  c.setTransform(1, 0, 0, 1, 0, 0); c.clearRect(0, 0, w, h);
+  if (!d.piezas.length) return marcas(c);
+  if (s.vista === 'plantilla') plantilla(c); else vitral(c, w, h);
+  c.setTransform(k, 0, 0, k, x, y);
+  if (s.vista !== 'plantilla' && s.herramienta === 'girar') {
+    c.lineCap = 'round';
+    for (const p of d.piezas) if (conVeta(p)) { const f = new Path2D(T.flecha(p, giroDe(p))); c.strokeStyle = 'rgba(20,6,12,.8)'; c.lineWidth = 4.5 * dpr / k; c.stroke(f); c.strokeStyle = '#fff'; c.lineWidth = 1.8 * dpr / k; c.stroke(f); }
+  }
+  if (s.solapa === 'corte') { c.fillStyle = 'rgba(255,90,80,.38)'; for (const q of dificiles) c.fill(d.piezas[q.numero - 1].ruta, 'evenodd'); }
+  const m = d.piezas[(encima || foco) - 1];
+  if (m) { c.strokeStyle = s.vista === 'plantilla' ? '#c81e3a' : '#fff'; c.lineWidth = 2.5 * dpr / k; c.stroke(m.ruta); }
+  marcas(c);
+}
+
+function vitral(c, w, h) {
+  const { k, x, y, dpr } = marco, { caja } = d, grosor = Math.max(2.2 * dpr / k, Math.min(3.2, Math.max(caja.w, caja.h) / 55));
+  const hoja = pintor.pintar({
+    w, h, k, x, y, caja, luz, grosor, modo: s.vista === 'frente' ? 1 : 0, forma: [forma, w, h, k, x, y].join(),
+    piezas: d.piezas.map(p => ({ ruta: p.ruta, vidrio: vidrioDe(p), giro: giroDe(p), numero: p.numero })),
+  });
+  if (s.vista === 'luz') {
+    // Resplandor: el mismo vidrio muy achicado; al agrandarlo queda desenfocado.
+    const m = document.createElement('canvas'); m.width = 18; m.height = Math.max(4, Math.round(18 * h / w));
+    m.getContext('2d').drawImage(hoja, 0, 0, m.width, m.height);
+    c.save(); c.globalAlpha = 0.45; c.imageSmoothingQuality = 'high'; c.drawImage(m, 0, 0, w, h); c.restore();
+  }
+  c.drawImage(hoja, 0, 0);
+  // Estaño: línea oscura con luz atrás, plateada sin ella.
+  c.setTransform(k, 0, 0, k, x, y); c.lineJoin = c.lineCap = 'round';
+  const pasos = s.vista === 'luz' ? [['#120a0d', 1], ['rgba(222,200,204,.32)', 0.22]] : [['#1c191d', 1], ['#77757c', 0.72], ['#c9c8cf', 0.26]];
+  for (const [color, g] of pasos) { c.strokeStyle = color; c.lineWidth = grosor * g; for (const p of d.piezas) c.stroke(p.ruta); }
+}
+
+function plantilla(c) {
+  const { k, x, y, dpr } = marco, { caja } = d;
+  c.setTransform(k, 0, 0, k, x, y);
+  c.fillStyle = '#fff'; c.fillRect(caja.x - 5, caja.y - 5, caja.w + 10, caja.h + 10);
+  c.lineJoin = c.lineCap = 'round'; c.textAlign = 'center'; c.textBaseline = 'middle';
+  for (const p of d.piezas) {
+    const q = T.corte(p, s.espacio); q.ruta = q.ruta || new Path2D(q.d);
+    if (s.conColor) { c.globalAlpha = 0.45; c.fillStyle = vidrioDe(p).color; c.fill(q.ruta, 'evenodd'); c.globalAlpha = 1; }
+    c.strokeStyle = '#000'; c.lineWidth = dpr / k; c.stroke(q.ruta);
+    if (conVeta(p)) c.stroke(new Path2D(T.flecha(p, giroDe(p))));
+    c.fillStyle = '#000'; c.font = `${T.cuerpo(p)}px sans-serif`; c.fillText(p.numero, p.centro[0], p.centro[1]);
+  }
+}
+
+// ---------- cosas para revisar en un SVG ----------
+let listaAvisos = [];
+function avisos() {
+  const res = [], cerca = (q, r) => Math.hypot(q[0] - r.q[0], q[1] - r.q[1]) < 2;
+  for (const a of d.abiertas) res.push({ q: a.q, mal: true, lados: a.lados, t: `Esta línea de ${n1(a.largo / 10)} cm no cierra ninguna pieza. Queda afuera de la plantilla.` });
+  for (const a of d.unidas) if (!res.some(r => cerca(a.q, r))) res.push({ q: a.q, t: `Había una separación de ${n2(a.d)} mm entre dos líneas. La cerré.` });
+  for (const a of d.astillas) {
+    const igual = res.find(r => cerca(a.q, r)), t = `Dos líneas casi encimadas dejaban una astilla de ${n2(a.area)} mm². La saqué.`;
+    if (igual && !igual.mal) igual.t = t; else res.push({ q: a.q, t });
+  }
+  for (const a of d.sobras) if (!res.some(r => cerca(a.q, r))) res.push({ q: a.q, t: `Una línea se pasaba ${n2(a.largo)} mm. La recorté.` });
+  return res;
+}
+const letra = i => i < 26 ? String.fromCharCode(65 + i) : String(i - 25);
+function marcas(c) {
+  const { k, x, y, dpr } = marco, u = dpr / k;
+  c.setTransform(k, 0, 0, k, x, y);
+  listaAvisos.forEach((a, i) => {
+    if (!a.mal && s.vista !== 'plantilla') return;
+    if (a.lados) { c.strokeStyle = '#ff3b30'; c.lineWidth = 3 * u; c.stroke(new Path2D(a.lados.map(l => `M${l[0]} C${l[1]} ${l[2]} ${l[3]}`).join(' '))); }
+    c.fillStyle = a.mal ? '#ff7a6e' : '#ffd35c'; c.strokeStyle = '#2a1210'; c.lineWidth = 1.5 * u;
+    c.beginPath(); c.arc(a.q[0], a.q[1], 10 * u, 0, 7); c.fill(); c.stroke();
+    c.fillStyle = '#2a1210'; c.textAlign = 'center'; c.textBaseline = 'middle'; c.font = `600 ${13 * u}px Figtree,sans-serif`; c.fillText(letra(i), a.q[0], a.q[1]);
+  });
+}
+
+// ---------- muestras de vidrio en los botones ----------
+function pintarMuestras(lista, lienzos) {
+  if (!lista.length) return;
+  const L = 34, n = lista.length, px = 96, k = px / L;
+  const hoja = muestrario.pintar({
+    w: px * n, h: px, k, x: 0, y: 0, caja: { x: 0, y: 0, w: L * n, h: L }, luz: [0.5, -0.4], grosor: 0.5, modo: 0, forma: 'm' + n,
+    piezas: lista.map((g, i) => ({ ruta: new Path2D(`M${i * L} 0H${(i + 1) * L}V${L}H${i * L}Z`), vidrio: g, giro: 60, numero: i + 3 })),
+  });
+  lienzos.forEach((z, i) => { z.width = px; z.height = px / 2; z.getContext('2d').drawImage(hoja, i * px + 1, 0, px - 2, px, 0, 0, px, px); });
+}
+
+// ---------- pantalla ----------
+const boton = (valor, activo, html, extra = '') => `<button type="button" data-v="${valor}" aria-pressed="${activo}" ${extra}>${html}</button>`;
+const alElegir = (id, fn) => $(id).addEventListener('click', ev => { const b = ev.target.closest('button[data-v]'); if (!b) return; const q = b.dataset.v; fn(q); $(id).querySelector(`[data-v="${CSS.escape(q)}"]`)?.focus({ preventScroll: true }); });
+const marcar = (id, valor) => $(id).querySelectorAll('button').forEach(b => b.setAttribute(b.role === 'tab' ? 'aria-selected' : 'aria-pressed', b.dataset.v === String(valor)));
+const poner = (id, valor) => { if (document.activeElement !== $(id) || $(id).type === 'range') $(id).value = valor; };
+
+function cuentas() {
+  const r = s.vidrios.map(() => ({ neto: 0, piezas: 0, planchas: 0, bruto: 0 }));
+  let cinta = 0;
+  for (const p of d.piezas) { const c = r[s.piezas[p.numero - 1]], q = T.corte(p, s.espacio); c.neto += q.area / 100; c.piezas++; cinta += q.largo; }
+  const una = s.plancha[0] * s.plancha[1];
+  r.forEach(c => { c.bruto = c.neto * (1 + s.desperdicio / 100); c.planchas = c.neto ? Math.ceil(c.bruto / una - 1e-9) : 0; });
+  return { vidrios: r, cinta: cinta / 1000 * 1.1, costo: r.reduce((t, c, i) => t + c.planchas * s.vidrios[i].precio, 0) };
+}
+const nombreVidrio = i => `${TIPOS[s.vidrios[i].tipo].nombre} ${i + 1}`;
+
+function actualizar() {
+  const L = s.solapa;
+  marcar('vista', s.vista); marcar('solapas', L);
+  for (const p of ['dibujo', 'vidrios', 'corte', 'compra']) $('p-' + p).hidden = p !== L;
+  $('titulo').textContent = s.nombre;
+  $('deshacer').disabled = !atras.length; $('rehacer').disabled = !adelante.length; $('bajar').disabled = !d.piezas.length;
+  const redondo = esGen() && s.patron.op.familia === 'roseton';
+  let t = d.piezas.length ? `${d.piezas.length} ${d.piezas.length === 1 ? 'pieza' : 'piezas'}, ${redondo ? n1(d.caja.w / 10) + ' cm de diámetro' : n1(d.caja.w / 10) + ' × ' + n1(d.caja.h / 10) + ' cm'}.` : esGen() ? 'Con estos límites no sale ningún diseño. Probá piezas más grandes, otra simetría o límites más amplios.' : 'No hay ninguna pieza cerrada. Probá unir puntas más separadas.';
+  if (esGen() && base && Math.abs(base.pieza / s.patron.op.pieza - 1) > 0.01) t += ` Las piezas son de ${n1(base.pieza)} cm para que se puedan cortar.`;
+  $('resumen').textContent = t;
+  listaAvisos = avisos();
+  if (L === 'dibujo') solapaDibujo(redondo);
+  if (L === 'vidrios') solapaVidrios();
+  if (L === 'corte') solapaCorte();
+  if (L === 'compra') solapaCompra();
+  try { localStorage.setItem(CLAVE, JSON.stringify(s)); } catch (_) { /* sin memoria, sigue igual */ }
+  redibujar();
+}
+
+function solapaDibujo(redondo) {
+  $('s-revisar').hidden = esGen() || (s.tolerancia === 1.5 && !listaAvisos.length);
+  poner('tolerancia', s.tolerancia); $('tolerancia-o').textContent = n2(s.tolerancia) + ' mm';
+  $('revisar').innerHTML = listaAvisos.map((a, i) => `<li class="${a.mal ? 'mal' : ''}"><b>${letra(i)}</b><span>${a.t}</span></li>`).join('');
+  $('s-generador').hidden = !esGen();
+  marcar('familias', esGen() ? s.patron.op.familia : '');
+  if (esGen()) {
+    const o = s.patron.op;
+    for (const k of ['ancho', 'alto', 'pieza', 'punta']) poner('g-' + k, o[k]);
+    for (const k of ['ancho', 'alto', 'pieza']) $(`g-${k}-o`).textContent = n2(o[k]) + ' cm';
+    $('g-punta-o').textContent = (180 - 2 * o.punta) + '°';
+    poner('semilla', o.semilla); $('centrado').checked = o.centrado;
+    $('g-ancho-n').textContent = redondo ? 'Diámetro' : 'Ancho'; $('fila-alto').hidden = redondo;
+    $('fila-centrado').hidden = o.familia !== 'penrose'; $('fila-punta').hidden = o.familia !== 'estrellas';
+    $('simetria').innerHTML = V.FAMILIAS[o.familia].simetrias.slice().sort((a, b) => a - b).map(n => boton(n, n === o.simetria, n)).join('');
+  }
+  poner('nombre', s.nombre);
+  mostrarGuardados();
+}
+
+function solapaVidrios() {
+  const c = cuentas().vidrios;
+  $('vidrios').innerHTML = s.vidrios.map((g, i) => boton(i, i === s.activo, `<canvas></canvas><span>${Math.round(c[i].neto)}</span>`, `aria-label="${nombreVidrio(i)}, ${Math.round(c[i].neto)} cm²"`)).join('');
+  pintarMuestras(s.vidrios, [...$('vidrios').querySelectorAll('canvas')]);
+  $('agregar').disabled = s.vidrios.length >= MAX_VIDRIOS;
+  const g = s.vidrios[s.activo], tipos = Object.entries(TIPOS);
+  $('color').value = g.color; $('color2').value = g.color2; $('fila-color2').hidden = !TIPOS[g.tipo].dos;
+  $('tipos').innerHTML = tipos.map(([k, q]) => boton(k, k === g.tipo, `<canvas></canvas><span>${q.nombre}</span>`)).join('');
+  pintarMuestras(tipos.map(([k]) => Object.assign({}, g, { tipo: k })), [...$('tipos').querySelectorAll('canvas')]);
+  $('tipo-detalle').textContent = TIPOS[g.tipo].detalle + '.';
+  marcar('herramienta', s.herramienta);
+  const hay = d.piezas.some(conVeta);
+  $('ayuda-veta').textContent = s.herramienta !== 'girar' ? 'La veta de cada pieza sale como una flecha en la plantilla.' : hay ? 'Arrastrá sobre una pieza en la dirección que querés para la veta.' : 'Ninguna pieza tiene un vidrio con veta. Los que tienen son Agua, Veteado y Con nubes.';
+  $('fila-reparto').hidden = !esGen(); if (esGen()) $('reparto').value = s.patron.op.reparto;
+}
+
+function solapaCorte() {
+  poner('ancho', Math.round(d.caja.w) / 10); $('ancho').disabled = !d.piezas.length;
+  $('alto-n').textContent = `Queda de ${n1(d.caja.h / 10)} cm de alto.`;
+  poner('espacio', s.espacio); $('espacio-o').textContent = n1(s.espacio) + ' mm';
+  $('con-color').checked = s.conColor;
+  const lista = dificiles.concat(d.piezas.filter(p => s.espacio && T.corte(p, s.espacio).partes !== 1 && !dificiles.some(q => q.numero === p.numero)).map(p => ({ numero: p.numero, t: 'es tan angosta que se parte al dejar el espacio' })));
+  $('dificiles-n').textContent = lista.length ? `${lista.length} de ${d.piezas.length} se pueden complicar. Están marcadas en rojo.` : d.piezas.length ? 'Ninguna. Todas las piezas cumplen los límites.' : '';
+  $('dificiles').innerHTML = lista.slice(0, 40).map(q => `<li class="mal"><b>${q.numero}</b><span>${q.t[0].toUpperCase() + q.t.slice(1)}.</span></li>`).join('');
+  for (const l of Object.keys(V.LIMITES)) poner('l-' + l, s.limites[l]);
+}
+
+function solapaCompra() {
+  poner('plancha-w', s.plancha[0]); poner('plancha-h', s.plancha[1]); poner('desperdicio', s.desperdicio);
+  $('desperdicio-o').textContent = s.desperdicio + ' %';
+  const c = cuentas(), usados = c.vidrios.map((q, i) => i).filter(i => c.vidrios[i].piezas);
+  if (!$('compra').contains(document.activeElement) || $('compra').children.length !== usados.length) {
+    $('compra').innerHTML = usados.map(i => `<li><canvas></canvas><div>${nombreVidrio(i)}<small id="compra-${i}"></small></div><label><small>Precio</small><input type="number" min="0" step="any" id="precio-${i}" data-i="${i}" value="${s.vidrios[i].precio || ''}" aria-label="Precio por plancha de ${nombreVidrio(i)}"></label></li>`).join('');
+    pintarMuestras(usados.map(i => s.vidrios[i]), [...$('compra').querySelectorAll('canvas')]);
+    $('compra').querySelectorAll('canvas').forEach(z => { z.style.objectFit = 'cover'; });
+  }
+  for (const i of usados) { const q = c.vidrios[i]; $('compra-' + i).textContent = `${q.piezas} ${q.piezas === 1 ? 'pieza' : 'piezas'}, ${Math.round(q.bruto)} cm² con desperdicio. ${q.planchas} ${q.planchas === 1 ? 'plancha' : 'planchas'}${s.vidrios[i].precio ? ', $ ' + n2(q.planchas * s.vidrios[i].precio) : ''}.`; }
+  $('total').innerHTML = `${c.costo ? `Vidrio: $ ${n2(c.costo)}` : 'Poné los precios para ver el costo'}<small>Cinta de cobre: unos ${n1(c.cinta)} m, con 10 % de más.</small>`;
+}
+function textoCompra() {
+  const c = cuentas();
+  return [`${s.nombre}: ${n1(d.caja.w / 10)} × ${n1(d.caja.h / 10)} cm, ${d.piezas.length} piezas`,
+    ...c.vidrios.flatMap((q, i) => q.piezas ? [`- ${nombreVidrio(i)} (${s.vidrios[i].color}${TIPOS[s.vidrios[i].tipo].dos ? ' y ' + s.vidrios[i].color2 : ''}): ${Math.round(q.bruto)} cm², ${q.planchas} de ${s.plancha[0]} × ${s.plancha[1]} cm${s.vidrios[i].precio ? ', $ ' + n2(q.planchas * s.vidrios[i].precio) : ''}`] : []),
+    `- Cinta de cobre: ${n1(c.cinta)} m`, ...(c.costo ? [`Total vidrio: $ ${n2(c.costo)}`] : [])].join('\n');
+}
+
+const decir = t => { $('aviso').textContent = t; };
+
+// ---------- controles ----------
+alElegir('vista', q => { s.vista = q; actualizar(); });
+alElegir('solapas', q => { s.solapa = q; decir(''); actualizar(); });
+$('deshacer').addEventListener('click', () => mover(atras, adelante));
+$('rehacer').addEventListener('click', () => mover(adelante, atras));
+document.addEventListener('keydown', ev => {
+  if (!(ev.ctrlKey || ev.metaKey) || !/^[zy]$/i.test(ev.key) || /^(text|number)$/.test(ev.target.type)) return;
+  ev.preventDefault();
+  if (ev.key.toLowerCase() === 'y' || ev.shiftKey) mover(adelante, atras); else mover(atras, adelante);
+});
+
+const gen = (cambio, grupo) => cambiar(() => {
+  const op = Object.assign({}, GEN, esGen() ? s.patron.op : {}, cambio);
+  if (!esGen()) { s.nombre = V.FAMILIAS[op.familia].nombre; s.ancho = null; }
+  s.patron = { tipo: 'gen', op }; s.piezas = null;
+}, { dibujo: true, grupo });
+alElegir('familias', f => gen({ familia: f, simetria: V.FAMILIAS[f].simetrias[0] }));
+alElegir('simetria', n => gen({ simetria: +n }));
+for (const k of ['ancho', 'alto', 'pieza', 'punta']) $('g-' + k).addEventListener('input', () => gen({ [k]: +$('g-' + k).value }, 'g-' + k));
+$('centrado').addEventListener('change', () => gen({ centrado: $('centrado').checked }));
+const semilla = n => gen({ semilla: Math.min(99999, Math.max(1, Math.round(n) || 1)) });
+$('antes').addEventListener('click', () => semilla(s.patron.op.semilla - 1));
+$('otro').addEventListener('click', () => semilla(s.patron.op.semilla + 1));
+$('semilla').addEventListener('change', () => semilla(+$('semilla').value));
+$('reparto').addEventListener('change', () => gen({ reparto: $('reparto').value }));
+$('tolerancia').addEventListener('input', () => cambiar(() => { s.tolerancia = +$('tolerancia').value; }, { dibujo: true, grupo: 'tol' }));
+
+alElegir('vidrios', i => { s.activo = +i; s.herramienta = 'pintar'; actualizar(); });
+alElegir('herramienta', q => { s.herramienta = q; actualizar(); });
+alElegir('tipos', t => cambiar(() => { s.vidrios[s.activo].tipo = t; }));
+for (const k of ['color', 'color2']) $(k).addEventListener('input', () => cambiar(() => { s.vidrios[s.activo][k] = $(k).value; }, { grupo: k + s.activo }));
+$('agregar').addEventListener('click', () => cambiar(() => { s.vidrios.push(Object.assign({}, s.vidrios[s.activo])); s.activo = s.vidrios.length - 1; }));
+$('paletas').innerHTML = Object.entries(PALETAS).map(([n, l]) => boton(n, false, `<i>${l.map(g => `<b style="background:${g.color}"></b>`).join('')}</i>${n}`)).join('');
+alElegir('paletas', n => cambiar(() => { s.vidrios = copiar(PALETAS[n]).concat(s.vidrios.slice(6)); s.activo = Math.min(s.activo, s.vidrios.length - 1); }));
+
+$('ancho').addEventListener('change', () => {
+  const q = entre($('ancho').value, 3, 200, d.caja.w / 10); $('ancho').blur();
+  if (esGen()) { const o = s.patron.op, f = q / o.ancho; gen({ ancho: entre(Math.round(q), 15, 80, 40), alto: entre(Math.round(o.alto * f), 15, 80, 50) }); } else cambiar(() => { s.ancho = q; }, { dibujo: true });
+});
+$('espacio').addEventListener('input', () => cambiar(() => { s.espacio = +$('espacio').value; }, { grupo: 'espacio' }));
+$('con-color').addEventListener('change', () => { s.conColor = $('con-color').checked; actualizar(); });
+for (const l of Object.keys(V.LIMITES)) $('l-' + l).addEventListener('change', () => {
+  const q = $('l-' + l); s.limites = Object.assign({}, s.limites, { [l]: entre(q.value, +q.min, +q.max, V.LIMITES[l]) });
+  q.value = s.limites[l]; if (esGen()) s.piezas = null; calcular(); actualizar();
+});
+$('desperdicio').addEventListener('input', () => { s.desperdicio = +$('desperdicio').value; actualizar(); });
+['plancha-w', 'plancha-h'].forEach((id, i) => $(id).addEventListener('change', () => { s.plancha[i] = entre($(id).value, 5, 200, 30); $(id).value = s.plancha[i]; actualizar(); }));
+$('compra').addEventListener('input', ev => { const i = ev.target.dataset.i; if (i !== undefined) { s.vidrios[i].precio = entre(ev.target.value, 0, 1e9, 0); actualizar(); } });
+
+// ---------- tocar piezas ----------
+const lienzo = $('lienzo');
+let gesto = null;
+function puntoDe(ev) {
+  const r = lienzo.getBoundingClientRect();
+  return [((ev.clientX - r.left) * marco.dpr - marco.x) / marco.k, ((ev.clientY - r.top) * marco.dpr - marco.y) / marco.k];
+}
+function apuntar(ev) {
+  const q = puntoDe(ev), p = d.piezas.find(x => T.enPieza(x, q)) || null;
+  encima = p ? p.numero : 0;
+  if (!gesto || s.herramienta === 'pintar') luz = [(q[0] - d.caja.x) / d.caja.w, (q[1] - d.caja.y) / d.caja.h];
+  return [p, q];
+}
+const pintarPieza = p => { if (p) s.piezas[p.numero - 1] = s.activo; };
+lienzo.addEventListener('pointerdown', ev => {
+  if (ev.button || !marco || !d.piezas.length) return;
+  lienzo.setPointerCapture(ev.pointerId); foco = 0;
+  const [p, q] = apuntar(ev); gesto = { antes: foto(), p, q };
+  if (s.herramienta === 'pintar') pintarPieza(p);
+  redibujar();
+});
+lienzo.addEventListener('pointermove', ev => {
+  if (!marco) return;
+  const [p, q] = apuntar(ev);
+  if (gesto && s.herramienta === 'pintar') pintarPieza(p);
+  if (gesto && s.herramienta === 'girar' && gesto.p) {
+    encima = gesto.p.numero;
+    const dx = q[0] - gesto.q[0], dy = q[1] - gesto.q[1];
+    if (Math.hypot(dx, dy) * marco.k > 8 * marco.dpr) s.giros[gesto.p.numero] = (Math.round(Math.atan2(dy, dx) * 180 / Math.PI) + 180) % 180;
+  }
+  redibujar();
+});
+function soltar(ev) {
+  if (!gesto) return;
+  const a = gesto.antes; gesto = null;
+  if (JSON.stringify([a.piezas, a.giros]) !== JSON.stringify([s.piezas, s.giros])) { atras.push(a); if (atras.length > 100) atras.shift(); adelante = []; ultima = ''; }
+  if (ev.pointerType !== 'mouse') encima = 0;
+  actualizar();
+}
+lienzo.addEventListener('pointerup', soltar);
+lienzo.addEventListener('pointercancel', soltar);
+lienzo.addEventListener('pointerleave', () => { encima = 0; redibujar(); });
+lienzo.addEventListener('keydown', ev => {
+  const n = d.piezas.length; if (!n) return;
+  const p = d.piezas[foco - 1];
+  if (/^Arrow(Right|Down)$/.test(ev.key)) foco = foco % n + 1;
+  else if (/^Arrow(Left|Up)$/.test(ev.key)) foco = foco > 1 ? foco - 1 : n;
+  else if (/^(Enter| )$/.test(ev.key) && p) cambiar(() => pintarPieza(p));
+  else if (/^[[\]]$/.test(ev.key) && p) cambiar(() => { s.giros[foco] = (giroDe(p) + (ev.key === ']' ? 15 : 165)) % 180; }, { grupo: 'giro' + foco });
+  else return;
+  ev.preventDefault(); redibujar();
+});
+lienzo.addEventListener('blur', () => { foco = 0; redibujar(); });
+
+// ---------- archivos ----------
+async function bajar(nombre, texto, tipo) {
+  try {
+    const b = enClaude && window.claude.use ? await window.claude.use('downloads') : null;
+    if (b) await b.save({ filename: nombre, data: texto });
+    else if (!enClaude) {
+      const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([texto], { type: tipo })); a.download = nombre; a.click();
+      setTimeout(() => URL.revokeObjectURL(a.href), 10000);
+    } else { decir('Acá no se pueden bajar archivos. Abrí la página en claude.ai con tu cuenta.'); return false; }
+    return true;
+  } catch (_) { decir('No se bajó. Probá de nuevo.'); return false; }
+}
+const archivoDe = fin => (s.nombre.normalize('NFD').replace(/[^\w -]/g, '').trim().replace(/\s+/g, '-').toLowerCase() || 'vitral') + fin;
+$('bajar').addEventListener('click', async () => {
+  const texto = T.svg(d, { espacio: s.espacio, conColor: s.conColor, colorDe: p => vidrioDe(p).color, giroDe: p => conVeta(p) ? giroDe(p) : null });
+  if (await bajar(archivoDe('-plantilla.svg'), texto, 'image/svg+xml')) decir('Plantilla lista. Imprimila al 100 %, sin ajustar a la página.');
+});
+$('exportar').addEventListener('click', async () => { if (await bajar(archivoDe('.trasluz.json'), JSON.stringify(paraGuardar()), 'application/json')) decir('Diseño bajado. Se vuelve a abrir con el botón «Abrir un SVG de tu computadora».'); });
+
+async function cargar(f) {
+  if (!f) return;
+  if (f.size > 3e6) return decir('Ese archivo es muy grande. Tiene que pesar menos de 3 MB.');
+  const texto = await f.text();
+  let q = null;
+  if (/\.json$/i.test(f.name)) { try { q = JSON.parse(texto); } catch (_) { q = null; } }
+  else q = { nombre: f.name.replace(/\.svg$/i, ''), patron: { tipo: 'svg', svg: texto }, vidrios: s.vidrios, espacio: s.espacio, limites: s.limites, desperdicio: s.desperdicio, plancha: s.plancha };
+  decir(abrir(q)); actualizar();
+}
+$('archivo').addEventListener('change', () => { cargar($('archivo').files[0]); $('archivo').value = ''; });
+for (const t of ['dragover', 'drop', 'dragleave']) addEventListener(t, ev => {
+  ev.preventDefault(); document.body.classList.toggle('soltar', t === 'dragover');
+  if (t === 'drop') cargar(ev.dataTransfer.files[0]);
+});
+
+// ---------- guardados y enlaces ----------
+let borrar = -1;
+function leerGuardados() { try { const l = JSON.parse(localStorage.getItem(CLAVE_GUARDADOS)); return Array.isArray(l) ? l : []; } catch (_) { return []; } }
+function grabar(l) { try { localStorage.setItem(CLAVE_GUARDADOS, JSON.stringify(l)); return true; } catch (_) { decir('Este navegador no deja guardar. Usá «Bajar diseño».'); return false; } }
+function mostrarGuardados() {
+  $('guardados').innerHTML = leerGuardados().map((q, i) => `<li><span>${esc(q.nombre || 'Sin nombre')}</span><button type="button" data-abrir="${i}">Abrir</button><button type="button" data-borrar="${i}">${borrar === i ? '¿Seguro?' : 'Borrar'}</button></li>`).join('');
+}
+$('nombre').addEventListener('input', () => { s.nombre = $('nombre').value; $('titulo').textContent = s.nombre; });
+$('nombre').addEventListener('change', () => actualizar());
+$('guardar').addEventListener('click', () => {
+  const l = leerGuardados(), q = paraGuardar(), i = l.findIndex(x => x.nombre === q.nombre);
+  if (i >= 0) l[i] = q; else l.unshift(q);
+  borrar = -1; if (grabar(l)) decir(i >= 0 ? 'Guardado. Reemplacé el que tenía el mismo nombre.' : 'Guardado.');
+  mostrarGuardados();
+});
+$('guardados').addEventListener('click', ev => {
+  const b = ev.target.closest('button'); if (!b) return;
+  const l = leerGuardados();
+  if (b.dataset.abrir) { decir(abrir(l[+b.dataset.abrir])); borrar = -1; actualizar(); return; }
+  const i = +b.dataset.borrar;
+  if (borrar === i) { l.splice(i, 1); grabar(l); borrar = -1; } else borrar = i;
+  mostrarGuardados();
+});
+
+const aBase64 = u => { let t = ''; for (const x of u) t += String.fromCharCode(x); return btoa(t).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, ''); };
+const deBase64 = t => Uint8Array.from(atob(t.replace(/-/g, '+').replace(/_/g, '/')), c => c.charCodeAt(0));
+const pasar = async (datos, flujo) => new Uint8Array(await new Response(new Blob([datos]).stream().pipeThrough(flujo)).arrayBuffer());
+// El diseño entero viaja en el enlace: no hay servidor que lo guarde.
+if (enClaude || !window.CompressionStream) $('enlace').hidden = true;
+$('enlace').addEventListener('click', async () => {
+  const q = paraGuardar();
+  const t = aBase64(await pasar(new TextEncoder().encode(JSON.stringify(q)), new CompressionStream('deflate-raw')));
+  if (t.length > 30000) return decir('Este dibujo es muy grande para un enlace. Mandá el archivo de «Bajar diseño».');
+  const url = location.href.split('#')[0] + '#d=' + t;
+  try { await navigator.clipboard.writeText(url); decir('Enlace copiado. Quien lo abra ve este diseño y lo puede cambiar.'); } catch (_) { location.hash = 'd=' + t; decir('Copiá la dirección de la página: ya lleva el diseño.'); }
+});
+$('copiar-lista').addEventListener('click', async () => { try { await navigator.clipboard.writeText(textoCompra()); decir('Lista copiada.'); } catch (_) { decir('No se pudo copiar.'); } });
+async function delEnlace() {
+  if (enClaude || !location.hash.startsWith('#d=')) return null;
+  try {
+    const flujo = new Blob([deBase64(location.hash.slice(3))]).stream().pipeThrough(new DecompressionStream('deflate-raw')).getReader();
+    const partes = []; let total = 0;
+    for (;;) { const { done, value } = await flujo.read(); if (done) break; total += value.length; if (total > 3e6) return null; partes.push(value); }
+    return JSON.parse(await new Blob(partes).text());
+  } catch (_) { return null; }
+}
+
+// ---------- arranque ----------
+function miniatura(q, w, h) {
+  const l = q.vidrios || PALETAS.Catedral, r = sanear(q), dib = r.patron.tipo === 'gen' ? T.desdeDiseno(V.generar(r.patron.op)) : T.encontrar(T.leerSvg(r.patron.svg).trazos, 1.5);
+  const antes = [s, d, base]; s = r; d = dib; base = dib; base.pieza = r.patron.op?.pieza;
+  const piezas = r.piezas && r.piezas.length === dib.piezas.length ? r.piezas : repartir();
+  [s, d, base] = antes;
+  const c = dib.caja, m = Math.max(c.w, c.h) * 0.01;
+  return `<svg viewBox="${c.x - m} ${c.y - m} ${c.w + 2 * m} ${c.h + 2 * m}" aria-hidden="true">${dib.piezas.map((p, i) => `<path d="${T.camino(p.curvas)}" fill="${l[piezas[i]].color}" stroke="#150a10" stroke-width="${m * 1.6}"/>`).join('')}</svg>`;
+}
+$('muestras').innerHTML = MUESTRAS.map((q, i) => boton(i, false, miniatura(q) + esc(q.nombre))).join('');
+alElegir('muestras', i => { decir(abrir(Object.assign({ desperdicio: s.desperdicio, plancha: s.plancha, espacio: s.espacio, limites: s.limites }, copiar(MUESTRAS[i])))); actualizar(); if (matchMedia('(max-width:860px)').matches) scrollTo({ top: 0 }); });
+$('familias').innerHTML = Object.keys(V.FAMILIAS).map(f => boton(f, false, miniatura({ patron: { tipo: 'gen', op: Object.assign({}, GEN, { familia: f, simetria: V.FAMILIAS[f].simetrias[0], ancho: 18, alto: 18, pieza: f === 'roseton' ? 3.4 : 4.5 }) } }) + V.FAMILIAS[f].nombre)).join('');
+
+async function arrancar(previo) {
+  let q = previo || await delEnlace();
+  if (!q) { try { q = JSON.parse(localStorage.getItem(CLAVE)); } catch (_) { q = null; } }
+  if (!q && window.migrar) q = window.migrar();
+  if (!q || abrir(q)) abrir(copiar(MUESTRAS[0]));
+  s.vista = sanear(q)?.vista || 'luz'; s.solapa = sanear(q)?.solapa || 'dibujo'; s.herramienta = sanear(q)?.herramienta || 'pintar';
+  actualizar();
+}
+addEventListener('hashchange', async () => { const q = await delEnlace(); if (q) { decir(abrir(q)); actualizar(); } });
+const vigia = new ResizeObserver(() => redibujar());
+vigia.observe(lienzo);
+window.claude?.hot?.snapshot?.(() => s);
+if (window.claude?.hot?.ready) window.claude.hot.ready(arrancar); else arrancar(window.claude?.hot?.data);
+}

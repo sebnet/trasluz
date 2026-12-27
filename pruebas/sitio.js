@@ -1,0 +1,88 @@
+// La página entera, como la usa una persona: node pruebas/sitio.js (necesita Playwright)
+const { chromium } = require('playwright');
+const http = require('http'), fs = require('fs'), path = require('path');
+const raiz = path.join(__dirname, '..');
+const tipos = { '.html': 'text/html', '.js': 'text/javascript', '.css': 'text/css' };
+const servidor = http.createServer((q, r) => {
+  const f = path.join(raiz, q.url === '/' ? 'index.html' : path.normalize(q.url.split('?')[0]));
+  if (!fs.existsSync(f)) { r.writeHead(404); return r.end(); }
+  r.writeHead(200, { 'Content-Type': tipos[path.extname(f)] || 'text/plain' }); r.end(fs.readFileSync(f));
+});
+let malos = 0;
+const ver = (nombre, bien, dato) => { if (!bien) malos++; console.log(bien ? 'bien ' : 'MAL  ', nombre, bien ? '' : dato ?? ''); };
+(async () => {
+  await new Promise(r => servidor.listen(0, r));
+  const url = `http://localhost:${servidor.address().port}/`;
+  const nav = await chromium.launch(), ctx = await nav.newContext({ viewport: { width: 1280, height: 820 }, permissions: ['clipboard-read', 'clipboard-write'], acceptDownloads: true });
+  const p = await ctx.newPage(), errores = [];
+  p.on('pageerror', e => errores.push(e.message));
+  await p.goto(url); await p.waitForSelector('#muestras button');
+  const estado = () => p.evaluate(() => JSON.parse(localStorage.getItem('trasluz-1')));
+  const bajar = async b => { const [d] = await Promise.all([p.waitForEvent('download'), p.click(b)]); return { nombre: d.suggestedFilename(), texto: fs.readFileSync(await d.path(), 'utf8') }; };
+  const solapa = q => p.click(`#solapas [data-v=${q}]`);
+
+  for (let i = 0; i < 6; i++) { await p.click(`#muestras [data-v="${i}"]`); const e = await estado(); ver('muestra ' + e.nombre, e.piezas.length > 20, e.piezas.length); }
+  await p.click('#muestras [data-v="3"]');
+
+  // Pintar, deshacer y girar la veta.
+  await solapa('vidrios'); await p.click('#vidrios [data-v="6"]');
+  const c = await p.locator('#lienzo').boundingBox(), medio = [c.x + c.width / 2, c.y + c.height * 0.45];
+  const antes = (await estado()).piezas.join();
+  await p.mouse.click(...medio); const pintado = (await estado()).piezas.join();
+  ver('pintar una pieza', antes !== pintado);
+  await p.click('#deshacer'); ver('deshacer', (await estado()).piezas.join() === antes);
+  await p.click('#rehacer'); ver('rehacer', (await estado()).piezas.join() === pintado);
+  await p.click('#deshacer'); await p.click('#herramienta [data-v=girar]');
+  await p.mouse.move(...medio); await p.mouse.down(); await p.mouse.move(medio[0] + 60, medio[1] + 60, { steps: 5 }); await p.mouse.up();
+  ver('girar la veta', Object.values((await estado()).giros).join() === '45', JSON.stringify((await estado()).giros));
+
+  // Tamaño y plantilla.
+  await solapa('corte'); await p.fill('#ancho', '30'); await p.press('#ancho', 'Enter'); await p.waitForTimeout(100);
+  const svg = await bajar('#bajar');
+  ver('tamaño real en mm', /width="310mm"/.test(svg.texto), svg.texto.slice(100, 300));
+  ver('piezas, números y vetas', (svg.texto.match(/id="pieza-/g) || []).length === 23 && (svg.texto.match(/<text/g) || []).length === 23 && /capa-vetas/.test(svg.texto));
+  const vuelta = await p.evaluate(t => { const d = Trazos.encontrar(Trazos.leerSvg(t).trazos, 0); return d.piezas.length; }, svg.texto.replace(/<g [^>]*capa-vetas[\s\S]*?<\/g>/, ''));
+  ver('la plantilla se vuelve a abrir', vuelta === 23, vuelta);
+
+  // Compra.
+  await solapa('compra'); await p.locator('#compra input').first().fill('1000');
+  ver('costo', /\$/.test(await p.innerText('#total')), await p.innerText('#total'));
+  await p.click('#copiar-lista'); ver('copiar lista', /Cinta de cobre/.test(await p.evaluate(() => navigator.clipboard.readText())));
+
+  // Guardar, enlace y archivo.
+  await solapa('dibujo'); await p.fill('#nombre', 'Mi <b>zorro</b>'); await p.click('#guardar');
+  ver('guardar, sin interpretar el nombre', (await p.innerText('#guardados span')) === 'Mi <b>zorro</b>');
+  const guardado = await estado();
+  await p.click('#enlace'); await p.waitForTimeout(200);
+  const enlace = await p.evaluate(() => navigator.clipboard.readText()), json = await bajar('#exportar');
+  const otro = await (await nav.newContext()).newPage(); otro.on('pageerror', e => errores.push(e.message));
+  await otro.goto(enlace); await otro.waitForSelector('#muestras button'); await otro.waitForTimeout(300);
+  const llega = await otro.evaluate(() => JSON.parse(localStorage.getItem('trasluz-1')));
+  const igual = (a, b) => ['piezas', 'giros', 'vidrios', 'ancho', 'nombre'].every(k => JSON.stringify(a[k]) === JSON.stringify(b[k]));
+  ver(`enlace (${enlace.length} letras)`, igual(guardado, llega));
+  await p.click('#muestras [data-v="0"]'); await p.click('#guardados [data-abrir="0"]'); ver('abrir un guardado', igual(guardado, await estado()));
+  await p.click('#muestras [data-v="0"]'); await p.setInputFiles('#archivo', { name: 'x.json', mimeType: 'application/json', buffer: Buffer.from(json.texto) }); await p.waitForTimeout(200);
+  ver('abrir un diseño bajado', igual(guardado, await estado()));
+
+  // Archivos que no sirven no rompen nada.
+  for (const [n, t] of [['malo.svg', 'hola'], ['malo.json', '{"patron":{"tipo":"svg"}}'], ['malo2.json', '{"patron":{"tipo":"gen","op":{"familia":"__proto__","ancho":"x"}},"vidrios":[{"color":"red;}"}],"piezas":[99]}']]) {
+    await p.setInputFiles('#archivo', { name: n, mimeType: 'text/plain', buffer: Buffer.from(t) }); await p.waitForTimeout(150);
+  }
+  ver('archivos rotos', (await p.locator('#resumen').innerText()).includes('piezas'));
+  await p.setInputFiles('#archivo', { name: 'propio.svg', mimeType: 'image/svg+xml', buffer: Buffer.from('<svg xmlns="http://www.w3.org/2000/svg" width="100mm" height="100mm" viewBox="0 0 100 100"><g fill="none" stroke="#000"><rect x="10" y="10" width="80" height="80"/><path d="M50 10V60M10 30L90 45"/></g></svg>') });
+  await p.waitForTimeout(200);
+  ver('línea que no cierra', /no cierra ninguna pieza/.test(await p.innerText('#revisar')), await p.innerText('#revisar'));
+
+  // Generador.
+  for (const f of ['estrellas', 'roseton', 'penrose']) { await p.click(`#familias [data-v=${f}]`); await p.click('#otro'); await p.waitForTimeout(100); ver('inventar ' + f, (await estado()).patron.op.familia === f && (await estado()).piezas.length > 20); }
+  await p.setViewportSize({ width: 360, height: 780 });
+  for (const q of ['dibujo', 'vidrios', 'corte', 'compra']) { await solapa(q); ver('entra en 360 px: ' + q, await p.evaluate(() => document.documentElement.scrollWidth) <= 360, await p.evaluate(() => document.documentElement.scrollWidth)); }
+
+  // Sin WebGL también se ve algo.
+  const nav2 = await chromium.launch({ args: ['--disable-3d-apis'] }), s = await nav2.newPage(); s.on('pageerror', e => errores.push('sin WebGL: ' + e.message));
+  await s.goto(url); await s.waitForTimeout(500);
+  ver('sin WebGL', await s.evaluate(() => { const z = document.getElementById('lienzo'), q = z.getContext('2d').getImageData(z.width / 2 | 0, z.height / 2 | 0, 1, 1).data; return q[3] === 255; }));
+  ver('sin errores', !errores.length, errores.join(' | '));
+  await nav.close(); await nav2.close(); servidor.close();
+  console.log(malos ? 'FALLÓ ' + malos : 'TODO BIEN'); process.exit(malos ? 1 : 0);
+})();
